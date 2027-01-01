@@ -79,6 +79,7 @@ import {
   getDueHifzReviews,
 } from "@/src/utils/hifz";
 import { getUiStrings } from "@/src/utils/i18n";
+import { getReaderPageTopPadding } from "@/src/utils/reader-layout";
 import { localDateKey, sendReadingNotification } from "@/src/utils/reminders";
 import {
   EASE_ARCHIVAL,
@@ -552,7 +553,7 @@ export default function MushafReader() {
       });
     }
 
-    const padTop = viewportH >= 680 ? 54 : 20;
+    const padTop = getReaderPageTopPadding(viewportH, controlsVisible);
     const padBottom = viewportH >= 680 ? 122 : 104;
 
     const layout = page.layout({
@@ -578,7 +579,7 @@ export default function MushafReader() {
     }
 
     drawFrame();
-  }, [drawFrame, isDark, state.thematicBreakdown]);
+  }, [controlsVisible, drawFrame, isDark, state.thematicBreakdown]);
 
   const layoutCompanionPage = useCallback(() => {
     const comp = companionPageRef.current;
@@ -617,7 +618,7 @@ export default function MushafReader() {
       });
     }
 
-    const padTop = viewportH >= 680 ? 54 : 20;
+    const padTop = getReaderPageTopPadding(viewportH, controlsVisible);
     const padBottom = viewportH >= 680 ? 122 : 104;
 
     comp.layout({
@@ -631,7 +632,7 @@ export default function MushafReader() {
 
     setCompanionSurahHeaders(comp.surahHeadersView());
     renderer.draw(comp, IDENTITY_VIEW, dpr);
-  }, [isDark, state.thematicBreakdown]);
+  }, [controlsVisible, isDark, state.thematicBreakdown]);
 
   const applyMemorizationMask = useCallback(
     (
