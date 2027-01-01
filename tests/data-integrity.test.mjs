@@ -202,3 +202,12 @@ test("reader-state v2 takes precedence over legacy data and corrupted JSON falls
     delete globalThis.window;
   }
 });
+
+test("reader page top padding is reserved only while the floating toolbar is visible", async () => {
+  const { getReaderPageTopPadding } = await loadTypeScriptModule("src/utils/reader-layout.ts");
+
+  assert.equal(getReaderPageTopPadding(720, true), 54);
+  assert.equal(getReaderPageTopPadding(600, true), 20);
+  assert.equal(getReaderPageTopPadding(720, false), 0);
+  assert.equal(getReaderPageTopPadding(600, false), 0);
+});
