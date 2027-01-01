@@ -36,6 +36,7 @@ export async function GET(req: NextRequest) {
     )}/all/quran-simple-clean`;
     const res = await fetch(upstreamUrl, {
       next: { revalidate: 86400 },
+      signal: AbortSignal.timeout(8_000),
     });
 
     if (!res.ok) {
