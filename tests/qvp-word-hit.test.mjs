@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   getExactWordIndex,
   getWordIndexAtPoint,
+  getShortTapAction,
 } from "../src/qvp/word-hit.mjs";
 
 test("returns the word reported by an exact QVP hit", () => {
@@ -44,4 +45,24 @@ test("rejects invalid hit areas and coordinates", () => {
   assert.equal(getWordIndexAtPoint(null, 10, 10), null);
   assert.equal(getWordIndexAtPoint([{ word: -1, x0: 0, y0: 0, x1: 20, y1: 20 }], 10, 10), null);
   assert.equal(getWordIndexAtPoint(adjacentAreas, Number.NaN, 10), null);
+});
+
+test("short tap on a word toggles reader controls outside memorization mode", () => {
+  assert.equal(getShortTapAction({ shortTapEnabled: true, memorizationActive: false, targetKind: "word" }), "toggleControls");
+});
+
+test("short tap on an ayah marker toggles reader controls outside memorization mode", () => {
+  assert.equal(getShortTapAction({ shortTapEnabled: true, memorizationActive: false, targetKind: "ayahMark" }), "toggleControls");
+});
+
+test("short tap on a word toggles memorization masking in memorization mode", () => {
+  assert.equal(getShortTapAction({ shortTapEnabled: true, memorizationActive: true, targetKind: "word" }), "toggleMemorizedWord");
+});
+
+test("short tap on an ayah marker does not alter memorization masking", () => {
+  assert.equal(getShortTapAction({ shortTapEnabled: true, memorizationActive: true, targetKind: "ayahMark" }), "ignore");
+});
+
+test("disabled short tap produces no action", () => {
+  assert.equal(getShortTapAction({ shortTapEnabled: false, memorizationActive: false, targetKind: "word" }), "ignore");
 });
