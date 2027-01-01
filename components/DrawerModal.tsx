@@ -1,0 +1,566 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { motion } from "motion/react";
+import {
+  Bookmark,
+  CheckCircle2,
+  FileText,
+  List,
+  Star,
+  Trash2,
+} from "lucide-react";
+import type { QvpAtlas, QvpDivisionInfo, QvpSurahInfo } from "@/src/qvp/types";
+import type {
+  AyahNote,
+  BookmarkEntry,
+  FavoriteAyah,
+  KhatmahState,
+} from "@/src/storage/reader-store";
+import { juzLabel, toArabicDigits } from "@/src/utils/arabic";
+
+export type DrawerTab =
+  | "surahs"
+  | "khatmah"
+  | "bookmarks"
+  | "favorites"
+  | "notes";
+
+interface DrawerModalProps {
+  initialTab?: DrawerTab;
+  atlas: QvpAtlas | null;
+  currentPage: number;
+  currentSurahNumber: number | null;
+  greenBookmark: BookmarkEntry | null;
+  bookmarks: BookmarkEntry[];
+  favorites: FavoriteAyah[];
+  notes: AyahNote[];
+  khatmah: KhatmahState;
+  isDark: boolean;
+  oledBlack: boolean;
+  onSelectPage: (page: number, ayah?: { surah: number; ayah: number }) => void;
+  onRemoveBookmark: (id: string) => void;
+  onRemoveFavorite: (id: string) => void;
+  onRemoveNote: (id: string) => void;
+  onToggleCurrentPageKhatmah: () => void;
+  onUpdateKhatmahDays: (days: number) => void;
+  onResetKhatmah: () => void;
+  onClose: () => void;
+}
+
+function revelationLabel(place: string): string {
+  const lower = place.toLowerCase();
+  if (lower.includes("makk") || place === "مكية") return "مكية";
+  if (lower.includes("madin") || place === "مدنية") return "مدنية";
+  return place;
+}
+
+export default function DrawerModal({
+  initialTab = "surahs",
+  atlas,
+  currentPage,
+  currentSurahNumber,
+  greenBookmark,
+  bookmarks,
+  favorites,
+  notes,
+  khatmah,
+  isDark,
+  oledBlack,
+  onSelectPage,
+  onRemoveBookmark,
+  onRemoveFavorite,
+  onRemoveNote,
+  onToggleCurrentPageKhatmah,
+  onUpdateKhatmahDays,
+  onResetKhatmah,
+  onClose,
+}: DrawerModalProps) {
+  const [tab, setTab] = useState<DrawerTab>(initialTab);
+  const [indexMode, setIndexMode] = useState<"surahs" | "quarters">("surahs");
+
+  const surahsByJuz = useMemo(() => {
+    if (!atlas) return [];
+    const surahs = atlas.surahs();
+    const groups: Array<{ juz: number; items: QvpSurahInfo[] }> = [];
+    let lastJuz = -1;
+    for (const s of surahs) {
+      const j = atlas.juzOf(s.number, 1) ?? 1;
+      if (j !== lastJuz) {
+        groups.push({ juz: j, items: [s] });
+        lastJuz = j;
+      } else {
+        groups[groups.length - 1].items.push(s);
+      }
+    }
+    return groups;
+  }, [atlas]);
+
+  const quartersByJuz = useMemo(() => {
+    if (!atlas) return [];
+    const groups: Array<{
+      juz: number;
+      items: Array<{ quarterNumber: number; info: QvpDivisionInfo; surahName: string }>;
+    }> = [];
+    for (let q = 1; q <= 240; q++) {
+      const info = atlas.rubuAlHizb(q);
+      if (!info) continue;
+      const juz = Math.ceil(q / 8);
+      const surahName = atlas.surah(info.surah)?.arabic ?? `سورة ${info.surah}`;
+      let group = groups[groups.length - 1];
+      if (!group || group.juz !== juz) {
+        group = { juz, items: [] };
+        groups.push(group);
+      }
+      group.items.push({ quarterNumber: q, info, surahName });
+    }
+    return groups;
+  }, [atlas]);
+
+  const drawerBg = isDark
+    ? oledBlack
+      ? "bg-[#0B0B0B] text-[#ECE7DC]"
+      : "bg-[#1F221E] text-[#ECE7DC]"
+    : "bg-[#FAF6EE] text-[#24201B]";
+  const cardBg = isDark
+    ? oledBlack
+      ? "bg-[#171717]"
+      : "bg-[#2A2E29]"
+    : "bg-white";
+  const accent = isDark ? "text-[#7FD1A6]" : "text-[#176B45]";
+  const accentBg = isDark ? "bg-[#176B45]" : "bg-[#176B45]";
+  const muted = isDark ? "text-[#ECE7DC]/60" : "text-[#8B7B65]";
+  const badgeMuted = isDark ? "bg-white/10 text-[#ECE7DC]" : "bg-[#DDD5C7] text-[#5D5346]";
+
+  const khatmahDone = khatmah.completedPages.length;
+  const khatmahPct = Math.round((khatmahDone / 604) * 100);
+  const dailyPages = Math.max(1, Math.ceil(604 / khatmah.targetDays));
+  const isCurrentPageDone = khatmah.completedPages.includes(currentPage);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-40 flex justify-start bg-black/40"
+      onClick={onClose}
+    >
+      <motion.aside
+        initial={{ x: "100%" }}
+        animate={{ x: 0 }}
+        exit={{ x: "100%" }}
+        transition={{ type: "spring", damping: 30, stiffness: 320 }}
+        onClick={(e) => e.stopPropagation()}
+        className={`flex h-full w-[86vw] max-w-[420px] flex-col shadow-2xl ${drawerBg}`}
+      >
+        {/* Content Area */}
+        <div className="flex-1 overflow-y-auto px-5 pb-4 pt-6">
+          {tab === "surahs" && (
+            <div className="flex flex-col">
+              {/* Top Segmented Toggle */}
+              <div className="mx-auto mb-5 flex w-60 overflow-hidden rounded-lg border border-[#176B45]">
+                <button
+                  type="button"
+                  onClick={() => setIndexMode("surahs")}
+                  className={`flex-1 py-1.5 text-sm font-medium transition-colors ${
+                    indexMode === "surahs"
+                      ? `${accentBg} text-white`
+                      : "bg-transparent"
+                  }`}
+                >
+                  السور
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIndexMode("quarters")}
+                  className={`flex-1 py-1.5 text-sm font-medium transition-colors ${
+                    indexMode === "quarters"
+                      ? `${accentBg} text-white`
+                      : "bg-transparent"
+                  }`}
+                >
+                  الأرباع
+                </button>
+              </div>
+
+              <h2 className="mb-3 text-2xl font-bold">الفهرس</h2>
+
+              {indexMode === "surahs" ? (
+                <div className="flex flex-col gap-3">
+                  {surahsByJuz.map((group) => (
+                    <div key={group.juz} className="flex flex-col">
+                      <div className={`py-1.5 text-sm font-medium ${muted}`}>
+                        {juzLabel(group.juz)}
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        {group.items.map((s) => {
+                          const isCurrent = currentSurahNumber === s.number;
+                          return (
+                            <button
+                              key={s.number}
+                              type="button"
+                              onClick={() => {
+                                onSelectPage(s.page);
+                                onClose();
+                              }}
+                              className="flex items-center gap-3.5 rounded-xl px-1 py-2.5 text-right transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
+                            >
+                              <span
+                                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                                  isCurrent
+                                    ? `${accentBg} text-white`
+                                    : badgeMuted
+                                }`}
+                              >
+                                {toArabicDigits(s.number)}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-lg font-semibold leading-snug">
+                                  {s.arabic}
+                                </div>
+                                <div className={`text-xs ${muted}`}>
+                                  الصفحة {toArabicDigits(s.page)} - آياتها{" "}
+                                  {toArabicDigits(s.ayahCount)} -{" "}
+                                  {revelationLabel(s.place)}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {quartersByJuz.map((group) => (
+                    <div key={group.juz} className="flex flex-col">
+                      <div className={`py-1.5 text-sm font-medium ${muted}`}>
+                        {juzLabel(group.juz)}
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        {group.items.map(({ quarterNumber, info, surahName }) => (
+                          <button
+                            key={quarterNumber}
+                            type="button"
+                            onClick={() => {
+                              onSelectPage(info.page, {
+                                surah: info.surah,
+                                ayah: info.ayah,
+                              });
+                              onClose();
+                            }}
+                            className="flex items-center justify-between gap-3 rounded-xl px-1 py-2.5 text-right transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
+                          >
+                            <div className="flex items-center gap-3">
+                              <span
+                                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${badgeMuted}`}
+                              >
+                                {toArabicDigits(quarterNumber)}
+                              </span>
+                              <div>
+                                <div className="text-base font-semibold">
+                                  الربع {toArabicDigits(quarterNumber)}
+                                </div>
+                                <div className={`text-xs ${muted}`}>
+                                  سورة {surahName} • آية{" "}
+                                  {toArabicDigits(info.ayah)}
+                                </div>
+                              </div>
+                            </div>
+                            <span className={`text-xs ${muted}`}>
+                              ص {toArabicDigits(info.page)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === "khatmah" && (
+            <div className="flex flex-col gap-4">
+              <h2 className="text-2xl font-bold">الختمة</h2>
+
+              <div className={`rounded-2xl p-4 shadow-xs ${cardBg}`}>
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-sm font-semibold">التقدم الحالي</span>
+                  <span className={`text-sm font-bold ${accent}`}>
+                    {toArabicDigits(khatmahPct)}٪
+                  </span>
+                </div>
+                <div className="mb-3 h-2.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+                  <div
+                    className={`h-full rounded-full transition-all ${accentBg}`}
+                    style={{ width: `${khatmahPct}%` }}
+                  />
+                </div>
+                <div className={`text-xs ${muted}`}>
+                  تمت قراءة {toArabicDigits(khatmahDone)} من أصل ٦٠٤ صفحة •
+                  الورد اليومي المقترح: {toArabicDigits(dailyPages)} صفحة
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onToggleCurrentPageKhatmah}
+                className={`rounded-2xl py-3 text-sm font-semibold transition-opacity hover:opacity-90 ${
+                  isCurrentPageDone
+                    ? "border border-[#176B45] text-[#176B45] dark:text-[#7FD1A6]"
+                    : `${accentBg} text-white`
+                }`}
+              >
+                {isCurrentPageDone
+                  ? `الصفحة ${toArabicDigits(currentPage)} مقروءة (اضغط للإلغاء)`
+                  : `تسجيل الصفحة ${toArabicDigits(currentPage)} كمقروءة`}
+              </button>
+
+              <div className={`rounded-2xl p-4 shadow-xs ${cardBg}`}>
+                <div className={`mb-2.5 text-xs font-semibold ${muted}`}>
+                  مدة الختمة المستهدفة
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {[7, 15, 30, 60].map((days) => {
+                    const active = khatmah.targetDays === days;
+                    return (
+                      <button
+                        key={days}
+                        type="button"
+                        onClick={() => onUpdateKhatmahDays(days)}
+                        className={`rounded-xl py-2 text-xs font-semibold ${
+                          active
+                            ? `${accentBg} text-white`
+                            : "bg-black/5 hover:bg-black/10 dark:bg-white/10"
+                        }`}
+                      >
+                        {toArabicDigits(days)} يوم
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {khatmahDone > 0 && (
+                <button
+                  type="button"
+                  onClick={onResetKhatmah}
+                  className="text-xs font-medium text-red-600 hover:underline"
+                >
+                  بدء ختمة جديدة
+                </button>
+              )}
+            </div>
+          )}
+
+          {tab === "bookmarks" && (
+            <div className="flex flex-col gap-4">
+              <h2 className="text-2xl font-bold">الفواصل</h2>
+
+              <div className={`rounded-2xl p-4 shadow-xs ${cardBg}`}>
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="text-base font-semibold">الفاصل الأخضر</span>
+                  <Bookmark className={`h-5 w-5 fill-current ${accent}`} />
+                </div>
+                {greenBookmark ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectPage(
+                        greenBookmark.page,
+                        greenBookmark.surah && greenBookmark.ayah
+                          ? {
+                              surah: greenBookmark.surah,
+                              ayah: greenBookmark.ayah,
+                            }
+                          : undefined
+                      );
+                      onClose();
+                    }}
+                    className={`mt-1 w-full text-right text-xs ${muted} hover:underline`}
+                  >
+                    سورة {greenBookmark.surahName} • صفحة{" "}
+                    {toArabicDigits(greenBookmark.page)}
+                    {greenBookmark.ayah
+                      ? ` • آية ${toArabicDigits(greenBookmark.ayah)}`
+                      : ""}
+                  </button>
+                ) : (
+                  <p className={`text-xs ${muted}`}>
+                    اضغط على أي آية لنقل الفاصل الأخضر إليها
+                  </p>
+                )}
+              </div>
+
+              {bookmarks.length === 0 ? (
+                <p className={`py-8 text-center text-sm ${muted}`}>
+                  لا توجد فواصل إضافية محفوظة
+                </p>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {bookmarks.map((bm) => (
+                    <div
+                      key={bm.id}
+                      className={`flex items-center justify-between rounded-2xl px-4 py-3 shadow-xs ${cardBg}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectPage(
+                            bm.page,
+                            bm.surah && bm.ayah
+                              ? { surah: bm.surah, ayah: bm.ayah }
+                              : undefined
+                          );
+                          onClose();
+                        }}
+                        className="flex-1 text-right"
+                      >
+                        <div className="text-sm font-semibold">{bm.label}</div>
+                        <div className={`text-xs ${muted}`}>
+                          سورة {bm.surahName} • صفحة {toArabicDigits(bm.page)}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveBookmark(bm.id)}
+                        aria-label="حذف الفاصل"
+                        className="p-1.5 opacity-60 hover:opacity-100"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === "favorites" && (
+            <div className="flex flex-col gap-3">
+              <h2 className="text-2xl font-bold">مميزة بنجمة</h2>
+              {favorites.length === 0 ? (
+                <p className={`py-10 text-center text-sm ${muted}`}>
+                  لا توجد آيات مميزة بنجمة بعد
+                </p>
+              ) : (
+                favorites.map((fav) => (
+                  <div
+                    key={fav.id}
+                    className={`rounded-2xl p-4 shadow-xs ${cardBg}`}
+                  >
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className={`text-xs font-semibold ${accent}`}>
+                        سورة {fav.surahName}: {toArabicDigits(fav.ayah)} • ص{" "}
+                        {toArabicDigits(fav.page)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveFavorite(fav.id)}
+                        aria-label="إزالة من المفضلة"
+                        className="p-1 opacity-60 hover:opacity-100"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectPage(fav.page, {
+                          surah: fav.surah,
+                          ayah: fav.ayah,
+                        });
+                        onClose();
+                      }}
+                      className="w-full text-right text-base leading-relaxed"
+                    >
+                      {fav.text}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {tab === "notes" && (
+            <div className="flex flex-col gap-3">
+              <h2 className="text-2xl font-bold">الملاحظات</h2>
+              {notes.length === 0 ? (
+                <p className={`py-10 text-center text-sm ${muted}`}>
+                  لا توجد ملاحظات مسجلة بعد. اضغط على أي آية لإضافة ملاحظة.
+                </p>
+              ) : (
+                notes.map((n) => (
+                  <div
+                    key={n.id}
+                    className={`rounded-2xl p-4 shadow-xs ${cardBg}`}
+                  >
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className={`text-xs font-semibold ${accent}`}>
+                        سورة {n.surahName}: {toArabicDigits(n.ayah)} • ص{" "}
+                        {toArabicDigits(n.page)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveNote(n.id)}
+                        aria-label="حذف الملاحظة"
+                        className="p-1 opacity-60 hover:opacity-100"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectPage(n.page, {
+                          surah: n.surah,
+                          ayah: n.ayah,
+                        });
+                        onClose();
+                      }}
+                      className="w-full text-right text-sm leading-relaxed"
+                    >
+                      {n.body}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Bottom 5-Tab Bar */}
+        <nav className="grid shrink-0 grid-cols-5 border-t border-black/10 px-1 py-2 dark:border-white/10">
+          {(
+            [
+              { id: "surahs", label: "السور", Icon: List },
+              { id: "khatmah", label: "الختمة", Icon: CheckCircle2 },
+              { id: "bookmarks", label: "الفواصل", Icon: Bookmark },
+              { id: "favorites", label: "مميزة بنجمة", Icon: Star },
+              { id: "notes", label: "الملاحظات", Icon: FileText },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={`flex flex-col items-center gap-1 py-1 text-[10px] font-medium transition-colors ${
+                  active ? accent : muted
+                }`}
+              >
+                <Icon
+                  className={`h-5 w-5 ${active ? "stroke-[2.2]" : ""}`}
+                />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </motion.aside>
+    </motion.div>
+  );
+}
