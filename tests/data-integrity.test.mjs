@@ -16,7 +16,7 @@ async function loadTypeScriptModule(relativePath) {
     target: ts.ScriptTarget.ES2022,
     esModuleInterop: true,
   });
-  const loaded = new Module(filename, module);
+  const loaded = new Module(filename);
   loaded.filename = filename;
   loaded.paths = Module._nodeModulePaths(path.dirname(filename));
   loaded._compile(compiled, filename);
