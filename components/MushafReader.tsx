@@ -79,7 +79,10 @@ import {
   getDueHifzReviews,
 } from "@/src/utils/hifz";
 import { getUiStrings } from "@/src/utils/i18n";
-import { getReaderPageTopPadding } from "@/src/utils/reader-layout";
+import {
+  getReaderPageTopPadding,
+  shouldFillReaderPageHeight,
+} from "@/src/utils/reader-layout";
 import { localDateKey, sendReadingNotification } from "@/src/utils/reminders";
 import {
   EASE_ARCHIVAL,
@@ -565,6 +568,7 @@ export default function MushafReader() {
       padBottom,
       padLeft: 0,
       padRight: 0,
+      fillHeight: shouldFillReaderPageHeight(page.page),
     });
 
     setSurahHeaders(page.surahHeadersView());
@@ -630,6 +634,7 @@ export default function MushafReader() {
       padBottom,
       padLeft: 0,
       padRight: 0,
+      fillHeight: shouldFillReaderPageHeight(comp.page),
     });
 
     setCompanionSurahHeaders(comp.surahHeadersView());
