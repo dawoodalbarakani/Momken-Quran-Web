@@ -26,6 +26,7 @@ export async function GET(
   try {
     const upstream = await fetch(targetUrl, {
       cache: filename === "VERSION.json" ? "no-store" : "force-cache",
+      signal: AbortSignal.timeout(15_000),
     });
 
     if (!upstream.ok) {
