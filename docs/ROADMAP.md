@@ -36,8 +36,8 @@ This roadmap describes the current Next.js web repository. It does not describe 
 ## Phase 4 — Reliability and quality
 - [x] Production smoke test command and CI integration.
 - [x] Verify homepage RTL shell, PWA manifest/icons, service-worker QVP asset path, QVP assets, qiraat and tajweed API behavior.
-- [ ] Extend smoke coverage to search, word lookup, tafsir and QVP invalid-asset handling.
-- [ ] Add deterministic unit tests for QVP manifest parsing, digest mismatch, Hifz scheduling and local-state migration.
+- [x] Extend smoke coverage to search, word lookup, tafsir and QVP invalid-asset handling.
+- [ ] Add deterministic unit tests for QVP manifest parsing, digest mismatch, Hifz scheduling and local-state migration (test suite added; awaiting CI execution).
 - [ ] Add accessibility checks for keyboard navigation, focus restoration, screen-reader labels and reduced motion.
 - [ ] Verify 390px and smaller viewport behavior with a browser that supports the requested viewport width.
 
