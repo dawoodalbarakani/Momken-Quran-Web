@@ -49,6 +49,7 @@ import TafsirModal from "@/components/TafsirModal";
 import TodayModal from "@/components/TodayModal";
 import WordMenuModal, { type SelectedWord } from "@/components/WordMenuModal";
 import { QvpDataRepository } from "@/src/qvp/qvp-data-repository";
+import { getExactWordIndex } from "@/src/qvp/word-hit.mjs";
 import { initQvpWebEngine } from "@/src/qvp/qvp-loader";
 import type {
   QvpAtlas,
@@ -1621,6 +1622,27 @@ export default function MushafReader() {
         }
       }
 
+      // A word is actionable only when QVP says the pointer is inside that
+      // word's exact hit area. A proximity fallback can silently pick a
+      // neighbouring word, especially on dense lines and small screens.
+      const exactWordIndex = getExactWordIndex(hit);
+      if (exactWordIndex !== null) {
+        const wKey = hit?.wordKey || page.wordKey(exactWordIndex);
+        const [sStr, aStr, wStr] = wKey.split(":");
+        const surah = Number(sStr);
+        const ayah = Number(aStr);
+        const wordInAyah = Number(wStr);
+        if (Number.isInteger(surah) && Number.isInteger(ayah)) {
+          return {
+            kind: "word" as const,
+            wordIndex: exactWordIndex,
+            wordInAyah: Number.isInteger(wordInAyah) ? wordInAyah : 1,
+            surah,
+            ayah,
+          };
+        }
+      }
+
       let nearestMark: { surah: number; ayah: number; dist: number } | null =
         null;
       for (const m of marks) {
@@ -1636,23 +1658,6 @@ export default function MushafReader() {
           surah: nearestMark.surah,
           ayah: nearestMark.ayah,
         };
-      }
-
-      if (hit && hit.word >= 0 && (hit.isExact || hit.distance <= 16)) {
-        const wKey = hit.wordKey || page.wordKey(hit.word);
-        const [sStr, aStr, wStr] = wKey.split(":");
-        const surah = Number(sStr);
-        const ayah = Number(aStr);
-        const wordInAyah = Number(wStr);
-        if (Number.isInteger(surah) && Number.isInteger(ayah)) {
-          return {
-            kind: "word" as const,
-            wordIndex: hit.word,
-            wordInAyah: Number.isInteger(wordInAyah) ? wordInAyah : 1,
-            surah,
-            ayah,
-          };
-        }
       }
 
       return null;
@@ -1716,6 +1721,8 @@ export default function MushafReader() {
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
+      // The canvas is an interactive reader surface, never selectable text.
+      e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
       activePointersRef.current.set(e.pointerId, {
         x: e.clientX,
@@ -1743,6 +1750,7 @@ export default function MushafReader() {
           (e.button === 0 || e.pointerType !== "mouse") &&
           stateRef.current.longTapEnabled
         ) {
+          const pressedTarget = resolveCanvasTarget(downX, downY);
           longPressTimerRef.current = setTimeout(() => {
             longPressTimerRef.current = null;
             const gesture = gestureRef.current;
@@ -1756,7 +1764,7 @@ export default function MushafReader() {
             ) {
               return;
             }
-            const target = resolveCanvasTarget(downX, downY);
+            const target = pressedTarget;
             if (!target) return;
 
             longPressTriggeredRef.current = true;
@@ -2363,6 +2371,7 @@ export default function MushafReader() {
               <canvas
                 ref={canvasRef}
                 data-testid="mushaf-canvas"
+                draggable={false}
                 onWheel={handleWheel}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
@@ -2416,9 +2425,10 @@ export default function MushafReader() {
             <canvas
               ref={companionCanvasRef}
               data-testid="mushaf-companion-canvas"
+              draggable={false}
               onClick={() => void loadPage(companionPageNumber)}
               title={`الانتقال إلى الصفحة ${toArabicDigits(companionPageNumber)}`}
-              className="relative z-10 block h-full w-full cursor-pointer select-none"
+              className="relative z-10 block h-full w-full cursor-pointer select-none touch-none [-webkit-touch-callout:none]"
             />
           </div>
         )}
