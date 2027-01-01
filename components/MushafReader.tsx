@@ -49,6 +49,7 @@ import TafsirModal from "@/components/TafsirModal";
 import TodayModal from "@/components/TodayModal";
 import WordMenuModal, { type SelectedWord } from "@/components/WordMenuModal";
 import { QvpDataRepository } from "@/src/qvp/qvp-data-repository";
+import { getExactWordIndex, getWordIndexAtPoint, getShortTapAction } from "@/src/qvp/word-hit.mjs";
 import { initQvpWebEngine } from "@/src/qvp/qvp-loader";
 import type {
   QvpAtlas,
@@ -1607,6 +1608,8 @@ export default function MushafReader() {
       const vx = clientX - rect.left;
       const vy = clientY - rect.top;
       const layoutPt = page.viewToLayout(viewRef.current, vx, vy);
+      // Convert the contact point through the active pan/zoom view first.
+      // Both hitTest and hitAreas use the page coordinate space.
       const hit = page.hitTest(layoutPt.x, layoutPt.y);
 
       const marks = page.ayahMarks();
@@ -1617,6 +1620,27 @@ export default function MushafReader() {
             kind: "ayahMark" as const,
             surah: decMark.surah,
             ayah: decMark.ayah,
+          };
+        }
+      }
+
+      // A word is actionable only when QVP says the pointer is inside that
+      // word's exact hit area. A proximity fallback can silently pick a
+      // neighbouring word, especially on dense lines and small screens.
+      const exactWordIndex = getExactWordIndex(hit);
+      if (exactWordIndex !== null) {
+        const wKey = hit?.wordKey || page.wordKey(exactWordIndex);
+        const [sStr, aStr, wStr] = wKey.split(":");
+        const surah = Number(sStr);
+        const ayah = Number(aStr);
+        const wordInAyah = Number(wStr);
+        if (Number.isInteger(surah) && Number.isInteger(ayah)) {
+          return {
+            kind: "word" as const,
+            wordIndex: exactWordIndex,
+            wordInAyah: Number.isInteger(wordInAyah) ? wordInAyah : 1,
+            surah,
+            ayah,
           };
         }
       }
@@ -1638,8 +1662,16 @@ export default function MushafReader() {
         };
       }
 
-      if (hit && hit.word >= 0 && (hit.isExact || hit.distance <= 16)) {
-        const wKey = hit.wordKey || page.wordKey(hit.word);
+      // QVP's hit areas partition each line into word-specific rectangles
+      // in the same page coordinate space as hitTest. Containment cannot jump
+      // to a nearby word outside the area that actually contains the pointer.
+      const areaWordIndex = getWordIndexAtPoint(
+        page.hitAreas(),
+        layoutPt.x,
+        layoutPt.y
+      );
+      if (areaWordIndex !== null) {
+        const wKey = page.wordKey(areaWordIndex);
         const [sStr, aStr, wStr] = wKey.split(":");
         const surah = Number(sStr);
         const ayah = Number(aStr);
@@ -1647,7 +1679,7 @@ export default function MushafReader() {
         if (Number.isInteger(surah) && Number.isInteger(ayah)) {
           return {
             kind: "word" as const,
-            wordIndex: hit.word,
+            wordIndex: areaWordIndex,
             wordInAyah: Number.isInteger(wordInAyah) ? wordInAyah : 1,
             surah,
             ayah,
@@ -1716,6 +1748,8 @@ export default function MushafReader() {
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
+      // The canvas is an interactive reader surface, never selectable text.
+      e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
       activePointersRef.current.set(e.pointerId, {
         x: e.clientX,
@@ -1743,6 +1777,7 @@ export default function MushafReader() {
           (e.button === 0 || e.pointerType !== "mouse") &&
           stateRef.current.longTapEnabled
         ) {
+          const pressedTarget = resolveCanvasTarget(downX, downY);
           longPressTimerRef.current = setTimeout(() => {
             longPressTimerRef.current = null;
             const gesture = gestureRef.current;
@@ -1756,7 +1791,7 @@ export default function MushafReader() {
             ) {
               return;
             }
-            const target = resolveCanvasTarget(downX, downY);
+            const target = pressedTarget;
             if (!target) return;
 
             longPressTriggeredRef.current = true;
@@ -1871,8 +1906,12 @@ export default function MushafReader() {
       if (!gesture.moved && Math.hypot(totalDx, totalDy) < 6) {
         const target = resolveCanvasTarget(e.clientX, e.clientY);
         if (target) {
-          if (memorizationActiveRef.current && target.kind === "word") {
-            if (!stateRef.current.shortTapEnabled) return;
+          const shortTapAction = getShortTapAction({
+            shortTapEnabled: stateRef.current.shortTapEnabled,
+            memorizationActive: memorizationActiveRef.current,
+            targetKind: target.kind,
+          });
+          if (shortTapAction === "toggleMemorizedWord" && target.kind === "word") {
             const hiddenSet = page.maskHidden();
             if (hiddenSet.includes(target.wordIndex)) {
               page.unmaskWord(target.wordIndex);
@@ -1883,7 +1922,10 @@ export default function MushafReader() {
             drawFrame();
             return;
           }
-          // Normal tap on word/ayah does NOT open ayah sheet anymore (only long tap does).
+          if (shortTapAction === "toggleControls") {
+            // Short taps never open word details; they only toggle reader chrome.
+            setControlsVisible((visible) => !visible);
+          }
           return;
         }
 
@@ -2363,6 +2405,7 @@ export default function MushafReader() {
               <canvas
                 ref={canvasRef}
                 data-testid="mushaf-canvas"
+                draggable={false}
                 onWheel={handleWheel}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
@@ -2416,9 +2459,10 @@ export default function MushafReader() {
             <canvas
               ref={companionCanvasRef}
               data-testid="mushaf-companion-canvas"
+              draggable={false}
               onClick={() => void loadPage(companionPageNumber)}
               title={`الانتقال إلى الصفحة ${toArabicDigits(companionPageNumber)}`}
-              className="relative z-10 block h-full w-full cursor-pointer select-none"
+              className="relative z-10 block h-full w-full cursor-pointer select-none touch-none [-webkit-touch-callout:none]"
             />
           </div>
         )}

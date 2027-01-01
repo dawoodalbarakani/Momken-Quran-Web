@@ -30,6 +30,19 @@ export interface QvpLayoutSpec {
   gridLines?: number;
 }
 
+export interface QvpHitArea {
+  word: number;
+  line: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  inkX0: number;
+  inkY0: number;
+  inkX1: number;
+  inkY1: number;
+}
+
 export interface QvpHit {
   word: number;
   path: number;
@@ -200,6 +213,7 @@ export interface QvpPage {
   viewToLayout(view: QvpView, vx: number, vy: number): { x: number; y: number };
   hitTest(x: number, y: number): QvpHit | null;
   hitTestView(viewX: number, viewY: number): QvpHit | null;
+  hitAreas(gapBias?: number): QvpHitArea[];
   highlight(target: QvpTarget | string, style?: QvpHighlightStyle): number;
   removeHighlight(handle: number): boolean;
   clearHighlights(): void;
