@@ -23,8 +23,14 @@ interface TodayModalProps {
     surahName: string;
     text: string;
   }) => void;
+  onOpenShare: (ayah: {
+    surah: number;
+    ayah: number;
+    page: number;
+    surahName: string;
+    text: string;
+  }) => void;
   onJumpToAyah: (page: number, ayah: { surah: number; ayah: number }) => void;
-  onNotify: (msg: string) => void;
   onClose: () => void;
 }
 
@@ -35,8 +41,8 @@ export default function TodayModal({
   isDark,
   oledBlack,
   onOpenTafsir,
+  onOpenShare,
   onJumpToAyah,
-  onNotify,
   onClose,
 }: TodayModalProps) {
   const dailyRef = getDailyAyahRef();
@@ -96,24 +102,16 @@ export default function TodayModal({
   const accent = isDark ? "text-[#7FD1A6]" : "text-[#176B45]";
   const muted = isDark ? "text-[#ECE7DC]/65" : "text-[#8B7B65]";
 
-  const handleShare = async () => {
+  const handleShare = () => {
     if (!ayahText) return;
-    const content = `«${ayahText}»\n[${surahName}: ${toArabicDigits(dailyRef.ayah)}]`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ text: content });
-      } else {
-        await navigator.clipboard.writeText(content);
-        onNotify("تم نسخ آية اليوم");
-      }
-    } catch {
-      try {
-        await navigator.clipboard.writeText(content);
-        onNotify("تم نسخ آية اليوم");
-      } catch {
-        // Ignore.
-      }
-    }
+    onClose();
+    onOpenShare({
+      surah: dailyRef.surah,
+      ayah: dailyRef.ayah,
+      page: dailyRef.page,
+      surahName,
+      text: ayahText,
+    });
   };
 
   return (
@@ -170,9 +168,10 @@ export default function TodayModal({
           <span className={`text-sm font-medium ${muted}`}>آية اليوم</span>
           <button
             type="button"
-            onClick={() => void handleShare()}
+            onClick={handleShare}
+            disabled={!ayahText}
             aria-label="مشاركة آية اليوم"
-            className={`flex h-8 w-8 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
+            className={`flex h-9 w-9 items-center justify-center rounded-full hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10 ${accent}`}
           >
             <Share2 className="h-4 w-4" />
           </button>

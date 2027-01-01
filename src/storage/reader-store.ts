@@ -1,4 +1,8 @@
 export type ThemePreference = "system" | "light" | "dark";
+export type AudioRepeatCount = 1 | 3 | 5 | 10 | 0; // 0 = infinite loop on ayah
+export type AudioSpeedOption = 0.75 | 1 | 1.25 | 1.5 | 2;
+export type ShareCardTheme = "parchment" | "forest" | "night";
+export type MemorizationMaskStyle = "block" | "hide" | "blur";
 
 export interface BookmarkEntry {
   id: string;
@@ -41,6 +45,7 @@ export interface KhatmahState {
   targetDays: number;
   completedPages: number[];
   startedAt: number;
+  dailyLog?: Record<string, number>;
 }
 
 export interface ReciterOption {
@@ -61,6 +66,12 @@ export const RECITERS: ReciterOption[] = [
     id: "ahmad_alajamy",
     name: "أحمد بن علي العجمي",
     folder: "Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net",
+    style: "مرتل برواية حفص عن عاصم",
+  },
+  {
+    id: "khalid_alqahtani",
+    name: "خالد القحطاني",
+    folder: "Khaalid_Abdullaah_al-Qahtaanee_192kbps",
     style: "مرتل برواية حفص عن عاصم",
   },
   {
@@ -100,10 +111,22 @@ export const RECITERS: ReciterOption[] = [
     style: "تلاوة الحرم المكي - حفص عن عاصم",
   },
   {
+    id: "maher_almuaiqly",
+    name: "ماهر المعيقلي",
+    folder: "MaherAlMuaiqly128kbps",
+    style: "تلاوة الحرم المكي - حفص عن عاصم",
+  },
+  {
     id: "mahmoud_alhusary",
     name: "محمود خليل الحصري",
     folder: "Husary_128kbps",
     style: "المصحف المرتل - حفص عن عاصم",
+  },
+  {
+    id: "muhammad_jibreel",
+    name: "محمد جبريل",
+    folder: "Muhammad_Jibreel_128kbps",
+    style: "مرتل برواية حفص عن عاصم",
   },
   {
     id: "minshawy",
@@ -117,18 +140,39 @@ export const RECITERS: ReciterOption[] = [
     folder: "Alafasy_128kbps",
     style: "مرتل برواية حفص عن عاصم",
   },
+  {
+    id: "nasser_alqatami",
+    name: "ناصر القطامي",
+    folder: "Nasser_Alqatami_128kbps",
+    style: "مرتل برواية حفص عن عاصم",
+  },
+  {
+    id: "yasser_aldossari",
+    name: "ياسر الدوسري",
+    folder: "Yasser_Ad-Dussary_128kbps",
+    style: "تلاوة الحرم المكي - حفص عن عاصم",
+  },
 ];
 
-export interface TafsirSourceMeta {
+export interface LibrarySourceMeta {
   id: string;
   name: string;
 }
 
-export const TAFSIR_SOURCES: TafsirSourceMeta[] = [
+export const TAFSIR_SOURCES: LibrarySourceMeta[] = [
+  { id: "mukhtasar", name: "المختصر في تفسير القرآن الكريم" },
   { id: "muyassar", name: "التفسير الميسر (العربية)" },
   { id: "saddi", name: "تفسير السعدي (العربية)" },
   { id: "jalalayn", name: "تفسير الجلالين (العربية)" },
   { id: "ibn_kathir", name: "تفسير ابن كثير (العربية)" },
+];
+
+export const TRANSLATION_SOURCES: LibrarySourceMeta[] = [
+  { id: "en_sahih", name: "English — Sahih International" },
+  { id: "fr_hamidullah", name: "Français — Muhammad Hamidullah" },
+  { id: "id_indonesian", name: "Bahasa Indonesia — Kemenag" },
+  { id: "ur_jalandhry", name: "اردو — فتح محمد جالندھری" },
+  { id: "tr_diyanet", name: "Türkçe — Diyanet İşleri" },
 ];
 
 export interface ReaderPersistedState {
@@ -138,7 +182,13 @@ export interface ReaderPersistedState {
   thematicBreakdown: boolean;
   reminderEnabled: boolean;
   reminderTime: string;
+  lastReminderFiredDate: string;
   reciterId: string;
+  favoriteReciters: string[];
+  audioRepeatCount: AudioRepeatCount;
+  audioSpeed: AudioSpeedOption;
+  spreadEnabled: boolean;
+  memorizationMaskStyle: MemorizationMaskStyle;
   greenBookmark: BookmarkEntry | null;
   bookmarks: BookmarkEntry[];
   favorites: FavoriteAyah[];
@@ -146,6 +196,9 @@ export interface ReaderPersistedState {
   history: HistoryEntry[];
   khatmah: KhatmahState;
   enabledTafsirs: string[];
+  enabledTranslations: string[];
+  shareIncludeDiacritics: boolean;
+  shareCardTheme: ShareCardTheme;
 }
 
 const STORAGE_KEY = "momken_quran_reader_state_v2";
@@ -158,7 +211,13 @@ export const DEFAULT_STATE: ReaderPersistedState = {
   thematicBreakdown: false,
   reminderEnabled: false,
   reminderTime: "06:00",
+  lastReminderFiredDate: "",
   reciterId: "ali_jaber",
+  favoriteReciters: ["ali_jaber", "mishary_alafasy"],
+  audioRepeatCount: 1,
+  audioSpeed: 1,
+  spreadEnabled: true,
+  memorizationMaskStyle: "block",
   greenBookmark: null,
   bookmarks: [],
   favorites: [],
@@ -169,8 +228,12 @@ export const DEFAULT_STATE: ReaderPersistedState = {
     targetDays: 30,
     completedPages: [],
     startedAt: 0,
+    dailyLog: {},
   },
-  enabledTafsirs: ["muyassar", "saddi", "jalalayn"],
+  enabledTafsirs: ["mukhtasar", "muyassar", "saddi", "jalalayn"],
+  enabledTranslations: ["en_sahih", "fr_hamidullah"],
+  shareIncludeDiacritics: true,
+  shareCardTheme: "parchment",
 };
 
 export function loadReaderState(): ReaderPersistedState {
@@ -200,6 +263,24 @@ export function loadReaderState(): ReaderPersistedState {
       RECITERS.some((r) => r.id === parsed.reciterId)
         ? parsed.reciterId
         : "ali_jaber";
+
+    const audioRepeatCount: AudioRepeatCount =
+      parsed.audioRepeatCount === 0 ||
+      parsed.audioRepeatCount === 1 ||
+      parsed.audioRepeatCount === 3 ||
+      parsed.audioRepeatCount === 5 ||
+      parsed.audioRepeatCount === 10
+        ? parsed.audioRepeatCount
+        : 1;
+
+    const audioSpeed: AudioSpeedOption =
+      parsed.audioSpeed === 0.75 ||
+      parsed.audioSpeed === 1 ||
+      parsed.audioSpeed === 1.25 ||
+      parsed.audioSpeed === 1.5 ||
+      parsed.audioSpeed === 2
+        ? parsed.audioSpeed
+        : 1;
 
     const validBookmark = (b: unknown): b is BookmarkEntry =>
       !!b &&
@@ -244,6 +325,23 @@ export function loadReaderState(): ReaderPersistedState {
         )
       : [];
 
+    const dailyLog: Record<string, number> = {};
+    if (
+      parsed.khatmah?.dailyLog &&
+      typeof parsed.khatmah.dailyLog === "object"
+    ) {
+      for (const [k, v] of Object.entries(parsed.khatmah.dailyLog)) {
+        if (
+          /^\d{4}-\d{2}-\d{2}$/.test(k) &&
+          typeof v === "number" &&
+          Number.isFinite(v) &&
+          v >= 0
+        ) {
+          dailyLog[k] = Math.round(v);
+        }
+      }
+    }
+
     const khatmah: KhatmahState =
       parsed.khatmah && typeof parsed.khatmah === "object"
         ? {
@@ -263,6 +361,7 @@ export function loadReaderState(): ReaderPersistedState {
               typeof parsed.khatmah.startedAt === "number"
                 ? parsed.khatmah.startedAt
                 : Date.now(),
+            dailyLog,
           }
         : { ...DEFAULT_STATE.khatmah };
 
@@ -273,6 +372,21 @@ export function loadReaderState(): ReaderPersistedState {
           )
         : [...DEFAULT_STATE.enabledTafsirs];
 
+    const enabledTranslations =
+      Array.isArray(parsed.enabledTranslations) &&
+      parsed.enabledTranslations.length > 0
+        ? parsed.enabledTranslations.filter((id) =>
+            TRANSLATION_SOURCES.some((s) => s.id === id)
+          )
+        : [...DEFAULT_STATE.enabledTranslations];
+
+    const shareCardTheme: ShareCardTheme =
+      parsed.shareCardTheme === "parchment" ||
+      parsed.shareCardTheme === "forest" ||
+      parsed.shareCardTheme === "night"
+        ? parsed.shareCardTheme
+        : "parchment";
+
     return {
       lastPage,
       theme,
@@ -281,7 +395,26 @@ export function loadReaderState(): ReaderPersistedState {
       reminderEnabled: !!parsed.reminderEnabled,
       reminderTime:
         typeof parsed.reminderTime === "string" ? parsed.reminderTime : "06:00",
+      lastReminderFiredDate:
+        typeof parsed.lastReminderFiredDate === "string"
+          ? parsed.lastReminderFiredDate
+          : "",
       reciterId,
+      favoriteReciters: Array.isArray(parsed.favoriteReciters)
+        ? parsed.favoriteReciters.filter((id) =>
+            RECITERS.some((r) => r.id === id)
+          )
+        : [...DEFAULT_STATE.favoriteReciters],
+      audioRepeatCount,
+      audioSpeed,
+      spreadEnabled:
+        typeof parsed.spreadEnabled === "boolean" ? parsed.spreadEnabled : true,
+      memorizationMaskStyle:
+        parsed.memorizationMaskStyle === "hide" ||
+        parsed.memorizationMaskStyle === "blur" ||
+        parsed.memorizationMaskStyle === "block"
+          ? parsed.memorizationMaskStyle
+          : "block",
       greenBookmark,
       bookmarks,
       favorites,
@@ -292,6 +425,15 @@ export function loadReaderState(): ReaderPersistedState {
         enabledTafsirs.length > 0
           ? enabledTafsirs
           : [...DEFAULT_STATE.enabledTafsirs],
+      enabledTranslations:
+        enabledTranslations.length > 0
+          ? enabledTranslations
+          : [...DEFAULT_STATE.enabledTranslations],
+      shareIncludeDiacritics:
+        typeof parsed.shareIncludeDiacritics === "boolean"
+          ? parsed.shareIncludeDiacritics
+          : true,
+      shareCardTheme,
     };
   } catch {
     return { ...DEFAULT_STATE };

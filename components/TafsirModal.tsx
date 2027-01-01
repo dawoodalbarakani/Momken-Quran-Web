@@ -3,13 +3,24 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { ArrowLeft, ArrowRight, Check, Share2, X } from "lucide-react";
-import { TAFSIR_SOURCES } from "@/src/storage/reader-store";
+import {
+  TAFSIR_SOURCES,
+  TRANSLATION_SOURCES,
+} from "@/src/storage/reader-store";
 import { toArabicDigits } from "@/src/utils/arabic";
+
+interface LibraryEntry {
+  id: string;
+  name: string;
+  kind: "tafsir" | "translation";
+  language: string;
+  text: string;
+}
 
 interface TafsirApiResponse {
   surah: number;
   ayah: number;
-  sources: Array<{ id: string; name: string; text: string }>;
+  sources: LibraryEntry[];
 }
 
 interface TafsirModalProps {
@@ -18,9 +29,11 @@ interface TafsirModalProps {
   surahName: string;
   ayahText: string;
   enabledTafsirs: string[];
+  enabledTranslations: string[];
   isDark: boolean;
   oledBlack: boolean;
   onToggleTafsirSource: (id: string) => void;
+  onToggleTranslationSource: (id: string) => void;
   onNavigateAyah: (delta: -1 | 1) => void;
   onNotify: (msg: string) => void;
   onClose: () => void;
@@ -32,16 +45,19 @@ export default function TafsirModal({
   surahName,
   ayahText,
   enabledTafsirs,
+  enabledTranslations,
   isDark,
   oledBlack,
   onToggleTafsirSource,
+  onToggleTranslationSource,
   onNavigateAyah,
   onNotify,
   onClose,
 }: TafsirModalProps) {
-  const [sources, setSources] = useState<
-    Array<{ id: string; name: string; text: string }>
-  >([]);
+  const [libraryTab, setLibraryTab] = useState<"tafsir" | "translation">(
+    "tafsir"
+  );
+  const [sources, setSources] = useState<LibraryEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
 
@@ -80,7 +96,23 @@ export default function TafsirModal({
   const accent = isDark ? "text-[#7FD1A6]" : "text-[#176B45]";
   const muted = isDark ? "text-[#ECE7DC]/65" : "text-[#8B7B65]";
 
-  const visibleSources = sources.filter((s) => enabledTafsirs.includes(s.id));
+  const visibleSources =
+    libraryTab === "tafsir"
+      ? sources.filter(
+          (s) => s.kind === "tafsir" && enabledTafsirs.includes(s.id)
+        )
+      : sources.filter(
+          (s) => s.kind === "translation" && enabledTranslations.includes(s.id)
+        );
+
+  const availableMetaList =
+    libraryTab === "tafsir" ? TAFSIR_SOURCES : TRANSLATION_SOURCES;
+  const activeIds =
+    libraryTab === "tafsir" ? enabledTafsirs : enabledTranslations;
+  const onToggleActive =
+    libraryTab === "tafsir"
+      ? onToggleTafsirSource
+      : onToggleTranslationSource;
 
   const shareText = async (text: string) => {
     try {
@@ -88,12 +120,12 @@ export default function TafsirModal({
         await navigator.share({ text });
       } else {
         await navigator.clipboard.writeText(text);
-        onNotify("تم نسخ التفسير");
+        onNotify("تم النسخ إلى الحافظة");
       }
     } catch {
       try {
         await navigator.clipboard.writeText(text);
-        onNotify("تم نسخ التفسير");
+        onNotify("تم النسخ إلى الحافظة");
       } catch {
         // Ignore.
       }
@@ -116,13 +148,13 @@ export default function TafsirModal({
         className={`flex h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] shadow-2xl sm:rounded-3xl ${sheetBg}`}
       >
         {/* Top bar */}
-        <div className="flex items-center justify-between px-5 py-4">
+        <div className="flex items-center justify-between px-5 pt-4 pb-2">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={onClose}
               aria-label="إغلاق"
-              className={`flex h-9 w-9 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
+              className={`flex h-10 w-10 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
             >
               <X className="h-5 w-5" />
             </button>
@@ -138,27 +170,57 @@ export default function TafsirModal({
           </button>
         </div>
 
+        {/* Segmented Library Mode: Tafsir vs Translations */}
+        <div className="px-5 pb-3">
+          <div className="mx-auto flex w-64 overflow-hidden rounded-xl border border-[#176B45]">
+            <button
+              type="button"
+              onClick={() => setLibraryTab("tafsir")}
+              className={`flex-1 py-1.5 text-sm font-semibold transition-colors ${
+                libraryTab === "tafsir"
+                  ? "bg-[#176B45] text-white"
+                  : "bg-transparent"
+              }`}
+            >
+              التفسير
+            </button>
+            <button
+              type="button"
+              onClick={() => setLibraryTab("translation")}
+              className={`flex-1 py-1.5 text-sm font-semibold transition-colors ${
+                libraryTab === "translation"
+                  ? "bg-[#176B45] text-white"
+                  : "bg-transparent"
+              }`}
+            >
+              التراجم
+            </button>
+          </div>
+        </div>
+
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto px-5 pb-6">
           {/* Edit sources */}
           {editing && (
             <div className={`mb-5 rounded-2xl p-4 shadow-xs ${cardBg}`}>
               <div className={`mb-2.5 text-xs font-semibold ${muted}`}>
-                اختر كتب التفسير المعروضة
+                {libraryTab === "tafsir"
+                  ? "اختر كتب التفسير المعروضة"
+                  : "اختر التراجم المعروضة"}
               </div>
-              <div className="flex flex-col gap-2">
-                {TAFSIR_SOURCES.map((src) => {
-                  const checked = enabledTafsirs.includes(src.id);
+              <div className="flex flex-col gap-1.5">
+                {availableMetaList.map((src) => {
+                  const checked = activeIds.includes(src.id);
                   return (
                     <button
                       key={src.id}
                       type="button"
-                      onClick={() => onToggleTafsirSource(src.id)}
-                      className="flex items-center justify-between rounded-xl px-2 py-2 text-sm hover:bg-black/5 dark:hover:bg-white/5"
+                      onClick={() => onToggleActive(src.id)}
+                      className="flex min-h-[44px] items-center justify-between rounded-xl px-2 py-2 text-sm hover:bg-black/5 dark:hover:bg-white/5"
                     >
-                      <span>{src.name}</span>
+                      <span dir="auto">{src.name}</span>
                       <span
-                        className={`flex h-5 w-5 items-center justify-center rounded border ${
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border ${
                           checked
                             ? "border-[#176B45] bg-[#176B45] text-white"
                             : "border-current opacity-40"
@@ -174,11 +236,11 @@ export default function TafsirModal({
           )}
 
           {/* Verified Uthmani Ayah */}
-          <div className="mb-6 pt-2 text-center">
+          <div className="mb-6 pt-1 text-center">
             <p className="text-2xl leading-[2.1] font-medium">
               {ayahText}{" "}
               <span
-                className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full border px-1.5 text-xs ${
+                className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full border px-1.5 text-xs tabular-nums ${
                   isDark
                     ? "border-[#ECE7DC]/30 text-[#ECE7DC]/85"
                     : "border-[#8B7B65]/40 text-[#8B7B65]"
@@ -199,34 +261,48 @@ export default function TafsirModal({
             </div>
           ) : visibleSources.length === 0 ? (
             <p className={`py-8 text-center text-sm ${muted}`}>
-              تعذر تحميل التفسير حالياً أو لم يتم تحديد أي مصدر.
+              تعذر تحميل المحتوى حالياً أو لم يتم تحديد أي مصدر.
             </p>
           ) : (
             <div className="flex flex-col gap-5">
-              {visibleSources.map((src) => (
-                <section key={src.id} className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between px-1">
-                    <h3 className={`text-sm font-medium ${muted}`}>
-                      {src.name}
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void shareText(
-                          `«${ayahText}»\n[${surahName}: ${toArabicDigits(ayah)}]\n\n${src.name}:\n${src.text}`
-                        )
-                      }
-                      aria-label="مشاركة التفسير"
-                      className={`flex h-8 w-8 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
-                    >
-                      <Share2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className={`rounded-2xl p-4 shadow-xs ${cardBg}`}>
-                    <p className="text-[17px] leading-[1.9]">{src.text}</p>
-                  </div>
-                </section>
-              ))}
+              {visibleSources.map((src) => {
+                const isLtr =
+                  src.language === "en" ||
+                  src.language === "fr" ||
+                  src.language === "id" ||
+                  src.language === "tr";
+                return (
+                  <section key={src.id} className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between px-1">
+                      <h3 className={`text-sm font-medium ${muted}`} dir="auto">
+                        {src.name}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void shareText(
+                            `«${ayahText}»\n[${surahName}: ${toArabicDigits(ayah)}]\n\n${src.name}:\n${src.text}`
+                          )
+                        }
+                        aria-label="مشاركة"
+                        className={`flex h-9 w-9 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
+                      >
+                        <Share2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <div className={`rounded-2xl p-4 shadow-xs ${cardBg}`}>
+                      <p
+                        dir={isLtr ? "ltr" : "rtl"}
+                        className={`text-[17px] leading-[1.9] ${
+                          isLtr ? "text-left" : "text-right"
+                        }`}
+                      >
+                        {src.text}
+                      </p>
+                    </div>
+                  </section>
+                );
+              })}
             </div>
           )}
         </div>
@@ -239,7 +315,7 @@ export default function TafsirModal({
             type="button"
             onClick={() => onNavigateAyah(-1)}
             aria-label="الآية السابقة"
-            className={`flex h-9 w-9 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
+            className={`flex h-10 w-10 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
           >
             <ArrowRight className="h-5 w-5" />
           </button>
@@ -252,7 +328,7 @@ export default function TafsirModal({
             type="button"
             onClick={() => onNavigateAyah(1)}
             aria-label="الآية التالية"
-            className={`flex h-9 w-9 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
+            className={`flex h-10 w-10 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
           >
             <ArrowLeft className="h-5 w-5" />
           </button>

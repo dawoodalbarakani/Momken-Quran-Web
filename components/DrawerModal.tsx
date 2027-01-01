@@ -5,19 +5,24 @@ import { motion } from "motion/react";
 import {
   Bookmark,
   CheckCircle2,
+  Clock,
   FileText,
+  Flame,
   List,
   Star,
   Trash2,
+  Trophy,
 } from "lucide-react";
 import type { QvpAtlas, QvpDivisionInfo, QvpSurahInfo } from "@/src/qvp/types";
 import type {
   AyahNote,
   BookmarkEntry,
   FavoriteAyah,
+  HistoryEntry,
   KhatmahState,
 } from "@/src/storage/reader-store";
 import { juzLabel, toArabicDigits } from "@/src/utils/arabic";
+import { localDateKey } from "@/src/utils/reminders";
 
 export type DrawerTab =
   | "surahs"
@@ -35,6 +40,7 @@ interface DrawerModalProps {
   bookmarks: BookmarkEntry[];
   favorites: FavoriteAyah[];
   notes: AyahNote[];
+  history: HistoryEntry[];
   khatmah: KhatmahState;
   isDark: boolean;
   oledBlack: boolean;
@@ -64,6 +70,7 @@ export default function DrawerModal({
   bookmarks,
   favorites,
   notes,
+  history,
   khatmah,
   isDark,
   oledBlack,
@@ -116,6 +123,69 @@ export default function DrawerModal({
     }
     return groups;
   }, [atlas]);
+
+  const khatmahStats = useMemo(() => {
+    const log = khatmah.dailyLog ?? {};
+    const now = new Date();
+    const todayKey = localDateKey(now);
+    const todayPages = log[todayKey] ?? 0;
+
+    // Last 14 days bars (oldest -> newest, displayed RTL right-to-left)
+    const days: Array<{ key: string; label: string; count: number }> = [];
+    let maxCount = 1;
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(now);
+      d.setDate(now.getDate() - i);
+      const k = localDateKey(d);
+      const count = log[k] ?? 0;
+      if (count > maxCount) maxCount = count;
+      days.push({
+        key: k,
+        label: toArabicDigits(d.getDate()),
+        count,
+      });
+    }
+
+    // Current streak (consecutive days ending today or yesterday)
+    let currentStreak = 0;
+    const cursor = new Date(now);
+    if ((log[localDateKey(cursor)] ?? 0) === 0) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    while ((log[localDateKey(cursor)] ?? 0) > 0) {
+      currentStreak++;
+      cursor.setDate(cursor.getDate() - 1);
+      if (currentStreak > 3650) break;
+    }
+
+    // Best streak across recorded keys
+    const activeDates = Object.entries(log)
+      .filter(([, count]) => count > 0)
+      .map(([dateStr]) => dateStr)
+      .sort();
+    let bestStreak = 0;
+    let run = 0;
+    let prevMs: number | null = null;
+    for (const ds of activeDates) {
+      const ms = new Date(`${ds}T00:00:00`).getTime();
+      if (prevMs !== null && Math.round((ms - prevMs) / 86400000) === 1) {
+        run++;
+      } else {
+        run = 1;
+      }
+      if (run > bestStreak) bestStreak = run;
+      prevMs = ms;
+    }
+
+    return {
+      todayPages,
+      days,
+      maxCount,
+      currentStreak,
+      bestStreak,
+      activeDayCount: activeDates.length,
+    };
+  }, [khatmah.dailyLog]);
 
   const drawerBg = isDark
     ? oledBlack
@@ -283,12 +353,12 @@ export default function DrawerModal({
 
           {tab === "khatmah" && (
             <div className="flex flex-col gap-4">
-              <h2 className="text-2xl font-bold">الختمة</h2>
+              <h2 className="text-2xl font-bold">الختمة والإحصائيات</h2>
 
               <div className={`rounded-2xl p-4 shadow-xs ${cardBg}`}>
                 <div className="mb-2 flex items-center justify-between">
                   <span className="text-sm font-semibold">التقدم الحالي</span>
-                  <span className={`text-sm font-bold ${accent}`}>
+                  <span className={`text-sm font-bold tabular-nums ${accent}`}>
                     {toArabicDigits(khatmahPct)}٪
                   </span>
                 </div>
@@ -302,12 +372,89 @@ export default function DrawerModal({
                   تمت قراءة {toArabicDigits(khatmahDone)} من أصل ٦٠٤ صفحة •
                   الورد اليومي المقترح: {toArabicDigits(dailyPages)} صفحة
                 </div>
+                {khatmahDone < 604 && dailyPages > 0 && (
+                  <div className={`mt-1 text-[11px] ${muted}`}>
+                    موعد الختم المتوقع:{" "}
+                    {new Date(
+                      Date.now() +
+                        Math.ceil((604 - khatmahDone) / dailyPages) * 86400000
+                    ).toLocaleDateString("ar-EG-u-nu-arab", {
+                      day: "numeric",
+                      month: "long",
+                      year: "numeric",
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Streak & Daily Counters */}
+              <div className="grid grid-cols-3 gap-2">
+                <div className={`rounded-2xl p-3 text-center shadow-xs ${cardBg}`}>
+                  <Flame className="mx-auto mb-1 h-4 w-4 text-amber-500" />
+                  <div className="text-lg font-bold tabular-nums">
+                    {toArabicDigits(khatmahStats.currentStreak)}
+                  </div>
+                  <div className={`text-[10px] ${muted}`}>أيام متواصلة</div>
+                </div>
+                <div className={`rounded-2xl p-3 text-center shadow-xs ${cardBg}`}>
+                  <Trophy className={`mx-auto mb-1 h-4 w-4 ${accent}`} />
+                  <div className="text-lg font-bold tabular-nums">
+                    {toArabicDigits(khatmahStats.bestStreak)}
+                  </div>
+                  <div className={`text-[10px] ${muted}`}>أطول سلسلة</div>
+                </div>
+                <div className={`rounded-2xl p-3 text-center shadow-xs ${cardBg}`}>
+                  <CheckCircle2 className={`mx-auto mb-1 h-4 w-4 ${accent}`} />
+                  <div className="text-lg font-bold tabular-nums">
+                    {toArabicDigits(khatmahStats.todayPages)}
+                  </div>
+                  <div className={`text-[10px] ${muted}`}>صفحات اليوم</div>
+                </div>
+              </div>
+
+              {/* 14-Day Reading Activity Chart */}
+              <div className={`rounded-2xl p-4 shadow-xs ${cardBg}`}>
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="text-xs font-semibold">
+                    نشاط القراءة (آخر ١٤ يوماً)
+                  </span>
+                  <span className={`text-[11px] tabular-nums ${muted}`}>
+                    {toArabicDigits(khatmahStats.activeDayCount)} يوم نشط
+                  </span>
+                </div>
+                <div className="grid h-20 grid-cols-14 items-end gap-1">
+                  {khatmahStats.days.map((d) => {
+                    const pct =
+                      d.count > 0
+                        ? Math.max(16, Math.round((d.count / khatmahStats.maxCount) * 100))
+                        : 6;
+                    return (
+                      <div
+                        key={d.key}
+                        title={`${d.key}: ${d.count} صفحة`}
+                        className="flex h-full flex-col items-center justify-end gap-1"
+                      >
+                        <div
+                          className={`w-full rounded-t-sm transition-all ${
+                            d.count > 0
+                              ? "bg-[#176B45]"
+                              : "bg-black/10 dark:bg-white/10"
+                          }`}
+                          style={{ height: `${pct}%` }}
+                        />
+                        <span className={`text-[9px] tabular-nums ${muted}`}>
+                          {d.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               <button
                 type="button"
                 onClick={onToggleCurrentPageKhatmah}
-                className={`rounded-2xl py-3 text-sm font-semibold transition-opacity hover:opacity-90 ${
+                className={`min-h-[44px] rounded-2xl py-3 text-sm font-semibold transition-opacity hover:opacity-90 ${
                   isCurrentPageDone
                     ? "border border-[#176B45] text-[#176B45] dark:text-[#7FD1A6]"
                     : `${accentBg} text-white`
@@ -330,7 +477,7 @@ export default function DrawerModal({
                         key={days}
                         type="button"
                         onClick={() => onUpdateKhatmahDays(days)}
-                        className={`rounded-xl py-2 text-xs font-semibold ${
+                        className={`min-h-[40px] rounded-xl py-2 text-xs font-semibold ${
                           active
                             ? `${accentBg} text-white`
                             : "bg-black/5 hover:bg-black/10 dark:bg-white/10"
@@ -342,6 +489,34 @@ export default function DrawerModal({
                   })}
                 </div>
               </div>
+
+              {/* Recent Reading History */}
+              {history.length > 0 && (
+                <div className={`rounded-2xl p-4 shadow-xs ${cardBg}`}>
+                  <div className={`mb-2.5 flex items-center gap-1.5 text-xs font-semibold ${muted}`}>
+                    <Clock className="h-3.5 w-3.5" />
+                    <span>سجل القراءة الأخير</span>
+                  </div>
+                  <div className="flex flex-col divide-y divide-black/5 dark:divide-white/5">
+                    {history.slice(0, 6).map((h) => (
+                      <button
+                        key={`${h.page}-${h.openedAt}`}
+                        type="button"
+                        onClick={() => {
+                          onSelectPage(h.page);
+                          onClose();
+                        }}
+                        className="flex min-h-[40px] items-center justify-between py-2 text-right text-xs hover:opacity-80"
+                      >
+                        <span className="font-semibold">سورة {h.surahName}</span>
+                        <span className={`tabular-nums ${muted}`}>
+                          ص {toArabicDigits(h.page)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {khatmahDone > 0 && (
                 <button

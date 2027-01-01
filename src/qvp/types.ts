@@ -134,6 +134,62 @@ export interface QvpPage {
   wordKey(i: number): string;
   citation(words: number[]): string;
   layout(spec: QvpLayoutSpec): QvpLayout;
+  surahs(): Array<{
+    number: number;
+    ayahCount: number;
+    hasBanner: boolean;
+    hasBasmalah: boolean;
+    place: string;
+    arabic: string;
+    latin: string;
+    english: string;
+  }>;
+  divisions(): Array<{
+    division: string;
+    line: number;
+    number: number;
+    surah: number;
+    ayah: number;
+    ayahIndex: number;
+  }>;
+  surahHeadersView(): Array<{
+    decoration: number;
+    surah: number;
+    line: number;
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+    titleX0: number;
+    titleY0: number;
+    titleX1: number;
+    titleY1: number;
+  }>;
+  ayahMarks(): Array<{
+    decoration: number;
+    surah: number;
+    ayah: number;
+    line: number;
+    cx: number;
+    cy: number;
+    r: number;
+    ornamentPath: number;
+    numeralPath: number;
+  }>;
+  wordLabel(i: number): string;
+  theme(spec: {
+    ink?: string | number;
+    diacritics?: string | number;
+    dots?: string | number;
+    waqf?: string | number;
+    sifr?: string | number;
+    ayahMark?: string | number;
+    numeral?: string | number;
+    headers?: string | number;
+    marks?: Record<string, string | number>;
+    ms?: number;
+  }): number;
+  clearStyles(): void;
   setDefaultColor(color: string | number): void;
   viewToLayout(view: QvpView, vx: number, vy: number): { x: number; y: number };
   hitTest(x: number, y: number): QvpHit | null;
@@ -141,6 +197,22 @@ export interface QvpPage {
   highlight(target: QvpTarget | string, style?: QvpHighlightStyle): number;
   removeHighlight(handle: number): boolean;
   clearHighlights(): void;
+  mask(target: QvpTarget | string, mode?: "hide" | "block" | "blur"): void;
+  maskOptions(opts: {
+    blockColor?: string | number;
+    padX?: number;
+    padY?: number;
+    radius?: number;
+    reverse?: boolean;
+  }): void;
+  unmaskNext(n?: number): number;
+  maskBack(n?: number): number;
+  unmaskWord(i: number): boolean;
+  maskWord(i: number): boolean;
+  unmaskAll(): void;
+  maskAll(): void;
+  unmask(): void;
+  maskHidden(): number[];
   tick(nowMs: number): boolean;
 }
 
@@ -148,6 +220,7 @@ export interface QvpEngine {
   free(): void;
   version(): string;
   formatVersion(): number;
+  strip(s: string): string;
   loadAtlas(bytes: Uint8Array): QvpAtlas;
   loadPage(bytes: Uint8Array): QvpPage;
   viewZoomAbout(

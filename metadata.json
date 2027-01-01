@@ -1,5 +1,8 @@
 {
   "name": "مصحف ممكن — Momken Quran",
   "description": "Arabic-first reader for the Hafs Madinah Mushaf, powered by the QVP vector engine and verified v0.9.0 page data.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

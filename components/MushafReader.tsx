@@ -6,6 +6,9 @@ import {
   Calendar,
   ChevronDown,
   CloudOff,
+  Columns2,
+  Eye,
+  EyeOff,
   FileEdit,
   List,
   Pause,
@@ -13,15 +16,29 @@ import {
   RefreshCw,
   Search,
   Settings,
+  SlidersHorizontal,
   Undo2,
 } from "lucide-react";
+import AudioControlsPopover, {
+  formatSleepCountdown,
+  type AyahRangeLoopConfig,
+  type SleepTimerMode,
+} from "@/components/AudioControlsPopover";
 import AyahSheet, { type PlayUntilMode } from "@/components/AyahSheet";
 import DrawerModal, { type DrawerTab } from "@/components/DrawerModal";
+import MemorizationBar from "@/components/MemorizationBar";
+import {
+  MushafOrnamentsOverlay,
+  PageCartoucheFooter,
+  type SurahHeaderBox,
+} from "@/components/MushafOrnamentsOverlay";
 import ReciterModal from "@/components/ReciterModal";
 import SearchModal from "@/components/SearchModal";
 import SettingsModal from "@/components/SettingsModal";
+import ShareAyahModal from "@/components/ShareAyahModal";
 import TafsirModal from "@/components/TafsirModal";
 import TodayModal from "@/components/TodayModal";
+import WordMenuModal, { type SelectedWord } from "@/components/WordMenuModal";
 import { QvpDataRepository } from "@/src/qvp/qvp-data-repository";
 import { initQvpWebEngine } from "@/src/qvp/qvp-loader";
 import type {
@@ -41,9 +58,12 @@ import {
   type AyahNote,
   type BookmarkEntry,
   type FavoriteAyah,
+  type MemorizationMaskStyle,
   type ReaderPersistedState,
 } from "@/src/storage/reader-store";
 import { juzLabel, toArabicDigits } from "@/src/utils/arabic";
+import { resolvePlayableAudioUrl } from "@/src/utils/audio-cache";
+import { localDateKey, sendReadingNotification } from "@/src/utils/reminders";
 
 const IDENTITY_VIEW: QvpView = { scale: 1, offsetX: 0, offsetY: 0 };
 
@@ -57,7 +77,7 @@ interface SelectedAyah {
 type ActiveModal =
   | { type: "drawer"; tab: DrawerTab }
   | { type: "today" }
-  | { type: "search" }
+  | { type: "search"; initialQuery?: string }
   | { type: "settings" }
   | { type: "reciters" }
   | {
@@ -66,6 +86,15 @@ type ActiveModal =
       ayah: number;
       surahName: string;
       text: string;
+    }
+  | {
+      type: "share";
+      surah: number;
+      ayah: number;
+      page: number;
+      surahName: string;
+      textWithDiacritics: string;
+      textWithoutDiacritics: string;
     }
   | null;
 
@@ -81,16 +110,25 @@ export default function MushafReader() {
   const atlasRef = useRef<QvpAtlas | null>(null);
   const pageRef = useRef<QvpPage | null>(null);
   const rendererRef = useRef<QvpCanvasRenderer | null>(null);
+  const companionPageRef = useRef<QvpPage | null>(null);
+  const companionRendererRef = useRef<QvpCanvasRenderer | null>(null);
   const viewRef = useRef<QvpView>({ ...IDENTITY_VIEW });
   const selectionHighlightRef = useRef<number>(0);
   const audioHighlightRef = useRef<number>(0);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const ornamentsLayerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const companionStageRef = useRef<HTMLDivElement | null>(null);
+  const companionOrnamentsLayerRef = useRef<HTMLDivElement | null>(null);
+  const companionCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const drawFrameRef = useRef<() => void>(() => {});
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const preloadAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioBlobRevokeRef = useRef<(() => void) | null>(null);
+  const playRequestSeqRef = useRef<number>(0);
+  const repeatRemainingRef = useRef<number>(1);
   const playLimitRef = useRef<{
     mode: "continuous" | PlayUntilMode;
     remaining?: number;
@@ -104,14 +142,32 @@ export default function MushafReader() {
   const [sliderDraft, setSliderDraft] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pageRevision, setPageRevision] = useState(0);
+  const [companionRevision, setCompanionRevision] = useState(0);
+  const [companionPageLoaded, setCompanionPageLoaded] = useState<number | null>(
+    null
+  );
+  const [surahHeaders, setSurahHeaders] = useState<SurahHeaderBox[]>([]);
+  const [companionSurahHeaders, setCompanionSurahHeaders] = useState<
+    SurahHeaderBox[]
+  >([]);
 
   const [systemDark, setSystemDark] = useState(false);
+  const [isWideScreen, setIsWideScreen] = useState(false);
   const [state, setState] = useState<ReaderPersistedState>(DEFAULT_STATE);
   const [stateHydrated, setStateHydrated] = useState(false);
 
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [audioControlsOpen, setAudioControlsOpen] = useState(false);
+  const [memorizationActive, setMemorizationActive] = useState(false);
+  const [hiddenWordCount, setHiddenWordCount] = useState(0);
+  const [rangeLoop, setRangeLoop] = useState<AyahRangeLoopConfig>({
+    enabled: false,
+    startIndex: 0,
+    endIndex: 0,
+  });
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [selectedAyah, setSelectedAyah] = useState<SelectedAyah | null>(null);
+  const [selectedWord, setSelectedWord] = useState<SelectedWord | null>(null);
 
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [audioBuffering, setAudioBuffering] = useState(false);
@@ -119,6 +175,8 @@ export default function MushafReader() {
     surah: number;
     ayah: number;
   } | null>(null);
+  const [sleepMode, setSleepMode] = useState<SleepTimerMode>("off");
+  const [sleepSecondsLeft, setSleepSecondsLeft] = useState<number | null>(null);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -136,6 +194,8 @@ export default function MushafReader() {
     pinching: boolean;
     lastPinchDist: number;
   } | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressTriggeredRef = useRef(false);
 
   const pageNumberRef = useRef(pageNumber);
   pageNumberRef.current = pageNumber;
@@ -145,6 +205,16 @@ export default function MushafReader() {
   reciterIdRef.current = state.reciterId;
   const audioPlayingRef = useRef(audioPlaying);
   audioPlayingRef.current = audioPlaying;
+  const audioRepeatCountRef = useRef(state.audioRepeatCount);
+  audioRepeatCountRef.current = state.audioRepeatCount;
+  const audioSpeedRef = useRef(state.audioSpeed);
+  audioSpeedRef.current = state.audioSpeed;
+  const sleepModeRef = useRef(sleepMode);
+  sleepModeRef.current = sleepMode;
+  const memorizationActiveRef = useRef(memorizationActive);
+  memorizationActiveRef.current = memorizationActive;
+  const rangeLoopRef = useRef(rangeLoop);
+  rangeLoopRef.current = rangeLoop;
 
   const isDark =
     state.theme === "dark" || (state.theme === "system" && systemDark);
@@ -175,8 +245,21 @@ export default function MushafReader() {
     setSystemDark(media.matches);
     const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
     media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
+
+    const wideMedia = window.matchMedia("(min-width: 1024px)");
+    setIsWideScreen(wideMedia.matches);
+    const onWideChange = (e: MediaQueryListEvent) => setIsWideScreen(e.matches);
+    wideMedia.addEventListener("change", onWideChange);
+
+    return () => {
+      media.removeEventListener("change", onChange);
+      wideMedia.removeEventListener("change", onWideChange);
+    };
   }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", isDark);
+  }, [isDark]);
 
   useEffect(() => {
     if (!stateHydrated) return;
@@ -185,25 +268,100 @@ export default function MushafReader() {
 
   const pageMeta = useMemo(() => {
     const atlas = atlasRef.current;
+    const page = pageRef.current;
     if (!atlas)
       return {
         surahNumber: null as number | null,
         surahName: "",
+        surahNames: [] as string[],
         juz: null as number | null,
+        hizbNumber: null as number | null,
       };
     const range = atlas.pageRange(pageNumber);
     if (!range)
       return {
         surahNumber: null as number | null,
         surahName: "",
+        surahNames: [] as string[],
         juz: null as number | null,
+        hizbNumber: null as number | null,
       };
     const [surahNumber, ayahNum] = range.first;
     const surahName = atlas.surah(surahNumber)?.arabic ?? "";
+    const surahNames = page
+      ? page.surahs().map((s) => s.arabic)
+      : surahName
+        ? [surahName]
+        : [];
     const juz = atlas.juzOf(surahNumber, ayahNum);
-    return { surahNumber, surahName, juz };
+    const hizbNumber = page
+      ? (page.divisions().find((d) => d.division === "hizb")?.number ?? null)
+      : null;
+    return { surahNumber, surahName, surahNames, juz, hizbNumber };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageNumber, pageRevision, initializing]);
+
+  const pageAyahKeys = useMemo<[number, number][]>(() => {
+    const page = pageRef.current;
+    if (!page) return [];
+    return page.ayahKeys();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageNumber, pageRevision, initializing]);
+
+  const spreadActive =
+    isWideScreen &&
+    state.spreadEnabled &&
+    !initializing &&
+    !error &&
+    !memorizationActive;
+
+  const spreadActiveRef = useRef(spreadActive);
+  spreadActiveRef.current = spreadActive;
+
+  const companionPageNumber = useMemo<number | null>(() => {
+    if (!spreadActive) return null;
+    if (pageNumber % 2 === 1) {
+      return pageNumber < 604 ? pageNumber + 1 : null;
+    }
+    return pageNumber - 1 >= 1 ? pageNumber - 1 : null;
+  }, [pageNumber, spreadActive]);
+
+  const companionMeta = useMemo(() => {
+    const atlas = atlasRef.current;
+    const comp = companionPageRef.current;
+    if (!atlas || !companionPageNumber) {
+      return {
+        surahName: "",
+        surahNames: [] as string[],
+        juz: null as number | null,
+        hizbNumber: null as number | null,
+      };
+    }
+    const range = atlas.pageRange(companionPageNumber);
+    if (!range) {
+      return {
+        surahName: "",
+        surahNames: [] as string[],
+        juz: null as number | null,
+        hizbNumber: null as number | null,
+      };
+    }
+    const [surahNumber, ayahNum] = range.first;
+    const surahName = atlas.surah(surahNumber)?.arabic ?? "";
+    const surahNames =
+      comp && companionPageLoaded === companionPageNumber
+        ? comp.surahs().map((s) => s.arabic)
+        : surahName
+          ? [surahName]
+          : [];
+    const juz = atlas.juzOf(surahNumber, ayahNum);
+    const hizbNumber =
+      comp && companionPageLoaded === companionPageNumber
+        ? (comp.divisions().find((d) => d.division === "hizb")?.number ?? null)
+        : null;
+    return { surahName, surahNames, juz, hizbNumber };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companionPageLoaded, companionPageNumber, companionRevision, initializing]);
 
   const drawFrame = useCallback(() => {
     const page = pageRef.current;
@@ -214,6 +372,11 @@ export default function MushafReader() {
     const anim = page.tick(performance.now());
     const dpr = window.devicePixelRatio || 1;
     renderer.draw(page, viewRef.current, dpr);
+
+    if (ornamentsLayerRef.current) {
+      const v = viewRef.current;
+      ornamentsLayerRef.current.style.transform = `translate3d(${v.offsetX}px, ${v.offsetY}px, 0) scale(${v.scale})`;
+    }
 
     if (anim) {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
@@ -252,6 +415,29 @@ export default function MushafReader() {
     [drawFrame]
   );
 
+  const highlightWordOnPage = useCallback(
+    (wordIndex: number) => {
+      const page = pageRef.current;
+      const qvp = qvpRef.current;
+      if (!page || !qvp) return;
+
+      if (selectionHighlightRef.current !== 0) {
+        page.removeHighlight(selectionHighlightRef.current);
+        selectionHighlightRef.current = 0;
+      }
+
+      selectionHighlightRef.current = page.highlight(qvp.T.word(wordIndex), {
+        mode: "both",
+        band: "#176B5238",
+        ink: isDark ? "#7FD1A6" : "#176B45",
+        ms: 150,
+        layer: qvp.LAYER.SELECTION,
+      });
+      drawFrame();
+    },
+    [drawFrame, isDark]
+  );
+
   const clearSelection = useCallback(() => {
     const page = pageRef.current;
     if (page && selectionHighlightRef.current !== 0) {
@@ -260,6 +446,7 @@ export default function MushafReader() {
       drawFrame();
     }
     setSelectedAyah(null);
+    setSelectedWord(null);
   }, [drawFrame]);
 
   const clearAudioHighlight = useCallback(() => {
@@ -304,15 +491,41 @@ export default function MushafReader() {
     canvas.width = Math.max(1, Math.round(viewportW * dpr));
     canvas.height = Math.max(1, Math.round(viewportH * dpr));
 
+    page.clearStyles();
     page.setDefaultColor(isDark ? "#ECE7DC" : "#24201B");
+    if (state.thematicBreakdown) {
+      page.theme({
+        ink: isDark ? "#ECE7DC" : "#24201B",
+        diacritics: isDark ? "#CFC6B8" : "#4A3E31",
+        dots: isDark ? "#ECE7DC" : "#1F1B17",
+        waqf: isDark ? "#E6B450" : "#B45309",
+        sifr: isDark ? "#7FD1A6" : "#176B45",
+        ayahMark: isDark ? "#C49E59" : "#9E783B",
+        numeral: isDark ? "#ECE7DC" : "#24201B",
+        headers: isDark ? "#ECE7DC" : "#24201B",
+      });
+    } else {
+      page.theme({
+        ink: isDark ? "#ECE7DC" : "#24201B",
+        ayahMark: isDark ? "#A68E6E" : "#C5A87D",
+        numeral: isDark ? "#ECE7DC" : "#24201B",
+        headers: isDark ? "#ECE7DC" : "#24201B",
+      });
+    }
+
+    const padTop = viewportH >= 680 ? 54 : 20;
+    const padBottom = viewportH >= 680 ? 122 : 104;
+
     const layout = page.layout({
       viewportW,
       viewportH,
-      padTop: 0,
-      padBottom: 0,
+      padTop,
+      padBottom,
       padLeft: 0,
       padRight: 0,
     });
+
+    setSurahHeaders(page.surahHeadersView());
 
     const engine = engineRef.current;
     if (engine) {
@@ -326,7 +539,88 @@ export default function MushafReader() {
     }
 
     drawFrame();
-  }, [drawFrame, isDark]);
+  }, [drawFrame, isDark, state.thematicBreakdown]);
+
+  const layoutCompanionPage = useCallback(() => {
+    const comp = companionPageRef.current;
+    const stage = companionStageRef.current;
+    const canvas = companionCanvasRef.current;
+    const renderer = companionRendererRef.current;
+    if (!comp || !stage || !canvas || !renderer) return;
+
+    const rect = stage.getBoundingClientRect();
+    const viewportW = Math.max(1, rect.width);
+    const viewportH = Math.max(1, rect.height);
+    const dpr = window.devicePixelRatio || 1;
+
+    canvas.width = Math.max(1, Math.round(viewportW * dpr));
+    canvas.height = Math.max(1, Math.round(viewportH * dpr));
+
+    comp.clearStyles();
+    comp.setDefaultColor(isDark ? "#ECE7DC" : "#24201B");
+    if (state.thematicBreakdown) {
+      comp.theme({
+        ink: isDark ? "#ECE7DC" : "#24201B",
+        diacritics: isDark ? "#CFC6B8" : "#4A3E31",
+        dots: isDark ? "#ECE7DC" : "#1F1B17",
+        waqf: isDark ? "#E6B450" : "#B45309",
+        sifr: isDark ? "#7FD1A6" : "#176B45",
+        ayahMark: isDark ? "#C49E59" : "#9E783B",
+        numeral: isDark ? "#ECE7DC" : "#24201B",
+        headers: isDark ? "#ECE7DC" : "#24201B",
+      });
+    } else {
+      comp.theme({
+        ink: isDark ? "#ECE7DC" : "#24201B",
+        ayahMark: isDark ? "#A68E6E" : "#C5A87D",
+        numeral: isDark ? "#ECE7DC" : "#24201B",
+        headers: isDark ? "#ECE7DC" : "#24201B",
+      });
+    }
+
+    const padTop = viewportH >= 680 ? 54 : 20;
+    const padBottom = viewportH >= 680 ? 122 : 104;
+
+    comp.layout({
+      viewportW,
+      viewportH,
+      padTop,
+      padBottom,
+      padLeft: 0,
+      padRight: 0,
+    });
+
+    setCompanionSurahHeaders(comp.surahHeadersView());
+    renderer.draw(comp, IDENTITY_VIEW, dpr);
+  }, [isDark, state.thematicBreakdown]);
+
+  const applyMemorizationMask = useCallback(
+    (
+      page: QvpPage,
+      active: boolean,
+      style: MemorizationMaskStyle,
+      dark: boolean
+    ) => {
+      const qvp = qvpRef.current;
+      if (!qvp) return;
+      if (!active) {
+        page.unmask();
+        setHiddenWordCount(0);
+        drawFrame();
+        return;
+      }
+      page.maskOptions({
+        blockColor: dark ? "#3A4038" : "#DFD3BF",
+        padX: 2,
+        padY: 1,
+        radius: 4,
+      });
+      page.mask(qvp.T.page(), style);
+      setHiddenWordCount(page.maskHidden().length);
+      drawFrame();
+    },
+    [drawFrame]
+  );
 
   const initialize = useCallback(async () => {
     setInitializing(true);
@@ -394,13 +688,19 @@ export default function MushafReader() {
       cleanupInit?.();
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+      audioBlobRevokeRef.current?.();
+      audioBlobRevokeRef.current = null;
       audioRef.current?.pause();
       audioRef.current = null;
       preloadAudioRef.current = null;
+      companionPageRef.current?.free();
       pageRef.current?.free();
       atlasRef.current?.free();
       engineRef.current?.free();
       repositoryRef.current?.dispose();
+      companionPageRef.current = null;
+      companionRendererRef.current = null;
       pageRef.current = null;
       atlasRef.current = null;
       engineRef.current = null;
@@ -436,11 +736,128 @@ export default function MushafReader() {
     }
   }, [initializing, isDark, layoutCurrentPage]);
 
+  // Apply / clear memorization mask on page load, mode toggle, or style change.
+  useEffect(() => {
+    const page = pageRef.current;
+    if (initializing || !page) return;
+    applyMemorizationMask(
+      page,
+      memorizationActive,
+      state.memorizationMaskStyle,
+      isDark
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    applyMemorizationMask,
+    initializing,
+    memorizationActive,
+    pageRevision,
+    state.memorizationMaskStyle,
+  ]);
+
+  // Keep mask block color aligned with dark/light theme without resetting revealed words.
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!page || !memorizationActive) return;
+    page.maskOptions({
+      blockColor: isDark ? "#3A4038" : "#DFD3BF",
+      padX: 2,
+      padY: 1,
+      radius: 4,
+    });
+    drawFrame();
+  }, [drawFrame, isDark, memorizationActive]);
+
+  // Reset range loop selection when switching pages.
+  useEffect(() => {
+    setRangeLoop({
+      enabled: false,
+      startIndex: 0,
+      endIndex: Math.max(0, pageAyahKeys.length - 1),
+    });
+  }, [pageNumber, pageAyahKeys.length]);
+
+  // Load and lay out companion page for classic two-page RTL desktop spread.
+  useEffect(() => {
+    if (!spreadActive || !companionPageNumber) {
+      companionPageRef.current?.free();
+      companionPageRef.current = null;
+      companionRendererRef.current = null;
+      setCompanionPageLoaded(null);
+      setCompanionSurahHeaders([]);
+      return;
+    }
+
+    const engine = engineRef.current;
+    const repository = repositoryRef.current;
+    if (!engine || !repository) return;
+
+    let cancelled = false;
+    void repository
+      .loadPage(engine, companionPageNumber)
+      .then((nextComp) => {
+        if (cancelled) {
+          nextComp.free();
+          return;
+        }
+        const prev = companionPageRef.current;
+        companionPageRef.current = nextComp;
+        setCompanionPageLoaded(companionPageNumber);
+        setCompanionRevision((r) => r + 1);
+        if (prev) {
+          requestAnimationFrame(() => prev.free());
+        }
+      })
+      .catch(() => {
+        // Keep main single page readable even if companion fails to load.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [companionPageNumber, spreadActive]);
+
+  useEffect(() => {
+    const canvas = companionCanvasRef.current;
+    const qvp = qvpRef.current;
+    if (!spreadActive || !canvas || !qvp || !companionPageRef.current) return;
+
+    if (!companionRendererRef.current) {
+      companionRendererRef.current = new qvp.CanvasRenderer(canvas);
+    }
+    layoutCompanionPage();
+  }, [companionRevision, layoutCompanionPage, spreadActive]);
+
+  useEffect(() => {
+    const stage = companionStageRef.current;
+    if (!spreadActive || !stage) return;
+
+    const observer = new ResizeObserver(() => {
+      layoutCompanionPage();
+    });
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [layoutCompanionPage, spreadActive]);
+
+  useEffect(() => {
+    if (spreadActive && companionPageRef.current) {
+      layoutCompanionPage();
+    }
+  }, [isDark, layoutCompanionPage, spreadActive, state.thematicBreakdown]);
+
   const stopAudio = useCallback(() => {
+    playRequestSeqRef.current += 1;
+    if (audioBlobRevokeRef.current) {
+      audioBlobRevokeRef.current();
+      audioBlobRevokeRef.current = null;
+    }
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.onended = null;
       audioRef.current.onerror = null;
+    }
+    if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
+      navigator.mediaSession.playbackState = "none";
     }
     setAudioPlaying(false);
     setAudioBuffering(false);
@@ -448,6 +865,67 @@ export default function MushafReader() {
     playLimitRef.current = { mode: "continuous" };
     clearAudioHighlight();
   }, [clearAudioHighlight]);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = state.audioSpeed;
+    }
+  }, [state.audioSpeed]);
+
+  useEffect(() => {
+    if (sleepMode !== "15" && sleepMode !== "30" && sleepMode !== "60") {
+      return;
+    }
+    const timer = setInterval(() => {
+      setSleepSecondsLeft((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) return 0;
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [sleepMode]);
+
+  useEffect(() => {
+    if (sleepSecondsLeft === 0) {
+      stopAudio();
+      setSleepMode("off");
+      setSleepSecondsLeft(null);
+      showMessage("توقف التلاوة حسب مؤقت النوم");
+    }
+  }, [showMessage, sleepSecondsLeft, stopAudio]);
+
+  useEffect(() => {
+    if (!state.reminderEnabled || !stateHydrated) return;
+    const checkReminder = () => {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, "0");
+      const mm = String(now.getMinutes()).padStart(2, "0");
+      const todayKey = localDateKey(now);
+      if (
+        `${hh}:${mm}` === state.reminderTime &&
+        state.lastReminderFiredDate !== todayKey
+      ) {
+        setState((prev) => ({ ...prev, lastReminderFiredDate: todayKey }));
+        const sent = sendReadingNotification(
+          "وردك اليومي من مصحف ممكن",
+          "حان وقت تلاوة وردك اليومي من القرآن الكريم."
+        );
+        if (!sent) {
+          showMessage("تذكير: حان وقت تلاوة وردك اليومي من القرآن الكريم");
+        }
+      }
+    };
+    checkReminder();
+    const timer = setInterval(checkReminder, 30_000);
+    return () => clearInterval(timer);
+  }, [
+    showMessage,
+    state.lastReminderFiredDate,
+    state.reminderEnabled,
+    state.reminderTime,
+    stateHydrated,
+  ]);
 
   const loadPage = useCallback(
     async (
@@ -480,6 +958,7 @@ export default function MushafReader() {
 
       setLoadingPage(true);
       setSelectedAyah(null);
+      setSelectedWord(null);
       selectionHighlightRef.current = 0;
       audioHighlightRef.current = 0;
 
@@ -528,7 +1007,8 @@ export default function MushafReader() {
     (
       queue: [number, number][],
       index: number,
-      reciterFolderOverride?: string
+      reciterFolderOverride?: string,
+      isRepeatLoop = false
     ) => {
       if (index < 0 || index >= queue.length) return;
       const [surah, ayah] = queue[index];
@@ -543,10 +1023,15 @@ export default function MushafReader() {
         return;
       }
 
-      const folder =
-        reciterFolderOverride ??
-        (RECITERS.find((r) => r.id === reciterIdRef.current) ?? RECITERS[0])
-          .folder;
+      if (!isRepeatLoop) {
+        repeatRemainingRef.current = audioRepeatCountRef.current;
+      }
+
+      const reciter =
+        RECITERS.find((r) => r.folder === reciterFolderOverride) ??
+        RECITERS.find((r) => r.id === reciterIdRef.current) ??
+        RECITERS[0];
+      const folder = reciterFolderOverride ?? reciter.folder;
 
       if (!audioRef.current) {
         audioRef.current = new Audio();
@@ -560,6 +1045,33 @@ export default function MushafReader() {
       setPlayingAyah({ surah, ayah });
       highlightAyahOnPage("audio", surah, ayah);
 
+      if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
+        const sName =
+          atlasRef.current?.surah(surah)?.arabic ?? `سورة ${toArabicDigits(surah)}`;
+        try {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: `سورة ${sName} - آية ${toArabicDigits(ayah)}`,
+            artist: reciter.name,
+            album: "مصحف ممكن",
+          });
+          navigator.mediaSession.playbackState = "playing";
+          navigator.mediaSession.setActionHandler("pause", () => stopAudio());
+          navigator.mediaSession.setActionHandler("stop", () => stopAudio());
+          navigator.mediaSession.setActionHandler("nexttrack", () => {
+            if (index + 1 < queue.length) {
+              playAyahQueue(queue, index + 1, folder);
+            }
+          });
+          navigator.mediaSession.setActionHandler("previoustrack", () => {
+            if (index - 1 >= 0) {
+              playAyahQueue(queue, index - 1, folder);
+            }
+          });
+        } catch {
+          // Ignore MediaSession limitations in embedded frames.
+        }
+      }
+
       if (index + 1 < queue.length) {
         const [ns, na] = queue[index + 1];
         if (!preloadAudioRef.current) {
@@ -569,9 +1081,39 @@ export default function MushafReader() {
         preloadAudioRef.current.preload = "auto";
       }
 
-      audio.src = ayahAudioUrl(folder, surah, ayah);
+      const reqSeq = ++playRequestSeqRef.current;
+      const remoteUrl = ayahAudioUrl(folder, surah, ayah);
+      audio.playbackRate = audioSpeedRef.current;
       audio.onplaying = () => setAudioBuffering(false);
       audio.onended = () => {
+        if (repeatRemainingRef.current === 0) {
+          playAyahQueue(queue, index, folder, true);
+          return;
+        }
+        if (repeatRemainingRef.current > 1) {
+          repeatRemainingRef.current -= 1;
+          playAyahQueue(queue, index, folder, true);
+          return;
+        }
+
+        const rl = rangeLoopRef.current;
+        if (rl.enabled && queue.length > 0) {
+          const safeStart = Math.max(
+            0,
+            Math.min(rl.startIndex, queue.length - 1)
+          );
+          const safeEnd = Math.max(
+            safeStart,
+            Math.min(rl.endIndex, queue.length - 1)
+          );
+          if (index >= safeStart && index < safeEnd) {
+            playAyahQueue(queue, index + 1, folder);
+          } else {
+            playAyahQueue(queue, safeStart, folder);
+          }
+          return;
+        }
+
         const curLimit = playLimitRef.current;
         if (curLimit.mode === "five") {
           const left = (curLimit.remaining ?? 1) - 1;
@@ -584,7 +1126,14 @@ export default function MushafReader() {
 
         if (index + 1 < queue.length) {
           playAyahQueue(queue, index + 1, folder);
-        } else if (curLimit.mode === "page") {
+        } else if (
+          curLimit.mode === "page" ||
+          sleepModeRef.current === "page"
+        ) {
+          if (sleepModeRef.current === "page") {
+            setSleepMode("off");
+            showMessage("توقف التلاوة بنهاية الصفحة");
+          }
           stopAudio();
         } else if (pageNumberRef.current < 604) {
           void loadPage(pageNumberRef.current + 1, { keepAudio: true }).then(
@@ -611,10 +1160,24 @@ export default function MushafReader() {
         showMessage("تعذر تشغيل التلاوة الصوتية، تحقق من الاتصال");
       };
 
-      void audio.play().catch(() => {
-        setAudioBuffering(false);
-        setAudioPlaying(false);
-        showMessage("تعذر بدء التلاوة الصوتية");
+      void resolvePlayableAudioUrl(remoteUrl).then((resolved) => {
+        if (playRequestSeqRef.current !== reqSeq) {
+          resolved.revoke();
+          return;
+        }
+        if (audioBlobRevokeRef.current) {
+          audioBlobRevokeRef.current();
+        }
+        audioBlobRevokeRef.current = resolved.revoke;
+        audio.src = resolved.src;
+        audio.playbackRate = audioSpeedRef.current;
+        void audio.play().catch(() => {
+          if (playRequestSeqRef.current === reqSeq) {
+            setAudioBuffering(false);
+            setAudioPlaying(false);
+            showMessage("تعذر بدء التلاوة الصوتية");
+          }
+        });
       });
     },
     [highlightAyahOnPage, loadPage, showMessage, stopAudio]
@@ -667,19 +1230,27 @@ export default function MushafReader() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (activeModal !== null || selectedAyah !== null || initializing)
+      if (
+        activeModal !== null ||
+        selectedAyah !== null ||
+        selectedWord !== null ||
+        initializing
+      )
         return;
+      const step = spreadActiveRef.current ? 2 : 1;
       if (e.key === "ArrowLeft") {
         e.preventDefault();
-        void loadPage(pageNumberRef.current + 1);
+        const next = Math.min(604, pageNumberRef.current + step);
+        if (next !== pageNumberRef.current) void loadPage(next);
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
-        void loadPage(pageNumberRef.current - 1);
+        const prev = Math.max(1, pageNumberRef.current - step);
+        if (prev !== pageNumberRef.current) void loadPage(prev);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeModal, initializing, loadPage, selectedAyah]);
+  }, [activeModal, initializing, loadPage, selectedAyah, selectedWord]);
 
   const applyZoom = useCallback(
     (focalX: number, focalY: number, factor: number) => {
@@ -722,6 +1293,123 @@ export default function MushafReader() {
     [applyZoom]
   );
 
+  const resolveCanvasTarget = useCallback(
+    (clientX: number, clientY: number) => {
+      const page = pageRef.current;
+      const canvas = canvasRef.current;
+      if (!page || !canvas) return null;
+
+      const rect = canvas.getBoundingClientRect();
+      const vx = clientX - rect.left;
+      const vy = clientY - rect.top;
+      const layoutPt = page.viewToLayout(viewRef.current, vx, vy);
+      const hit = page.hitTest(layoutPt.x, layoutPt.y);
+
+      const marks = page.ayahMarks();
+      if (hit && hit.decoration >= 0) {
+        const decMark = marks.find((m) => m.decoration === hit.decoration);
+        if (decMark) {
+          return {
+            kind: "ayahMark" as const,
+            surah: decMark.surah,
+            ayah: decMark.ayah,
+          };
+        }
+      }
+
+      let nearestMark: { surah: number; ayah: number; dist: number } | null =
+        null;
+      for (const m of marks) {
+        const dist = Math.hypot(layoutPt.x - m.cx, layoutPt.y - m.cy);
+        const radius = Math.max(m.r * 1.75, 16);
+        if (dist <= radius && (!nearestMark || dist < nearestMark.dist)) {
+          nearestMark = { surah: m.surah, ayah: m.ayah, dist };
+        }
+      }
+      if (nearestMark) {
+        return {
+          kind: "ayahMark" as const,
+          surah: nearestMark.surah,
+          ayah: nearestMark.ayah,
+        };
+      }
+
+      if (hit && hit.word >= 0 && (hit.isExact || hit.distance <= 8)) {
+        const wKey = hit.wordKey || page.wordKey(hit.word);
+        const [sStr, aStr, wStr] = wKey.split(":");
+        const surah = Number(sStr);
+        const ayah = Number(aStr);
+        const wordInAyah = Number(wStr);
+        if (Number.isInteger(surah) && Number.isInteger(ayah)) {
+          return {
+            kind: "word" as const,
+            wordIndex: hit.word,
+            wordInAyah: Number.isInteger(wordInAyah) ? wordInAyah : 1,
+            surah,
+            ayah,
+          };
+        }
+      }
+
+      return null;
+    },
+    []
+  );
+
+  const openAyahSheet = useCallback(
+    (surah: number, ayah: number) => {
+      const page = pageRef.current;
+      if (!page) return;
+      setSelectedWord(null);
+      highlightAyahOnPage("selection", surah, ayah);
+      const surahName =
+        atlasRef.current?.surah(surah)?.arabic ?? `سورة ${toArabicDigits(surah)}`;
+      const text = page.text(`${surah}:${ayah}`, { form: "rasm_uthmani" });
+      setSelectedAyah({ surah, ayah, surahName, text });
+    },
+    [highlightAyahOnPage]
+  );
+
+  const openWordMenu = useCallback(
+    (wordIndex: number, surah: number, ayah: number, wordInAyah: number) => {
+      const page = pageRef.current;
+      const qvp = qvpRef.current;
+      if (!page || !qvp) return;
+      setSelectedAyah(null);
+      highlightWordOnPage(wordIndex);
+      const surahName =
+        atlasRef.current?.surah(surah)?.arabic ?? `سورة ${toArabicDigits(surah)}`;
+      const wordTarget = qvp.T.word(wordIndex);
+      const wordUthmani = page.text(wordTarget, { form: "rasm_uthmani" });
+      const wordPlain =
+        page.text(wordTarget, { form: "rasm" }) ||
+        engineRef.current?.strip(wordUthmani) ||
+        wordUthmani;
+      const wordImlai =
+        page.text(wordTarget, { form: "rasm_imlai" }) || wordPlain;
+      const ayahText = page.text(`${surah}:${ayah}`, { form: "rasm_uthmani" });
+      setSelectedWord({
+        wordIndex,
+        wordInAyah,
+        surah,
+        ayah,
+        surahName,
+        wordUthmani,
+        wordPlain,
+        wordImlai,
+        ayahText,
+      });
+    },
+    [highlightWordOnPage]
+  );
+
+  const cancelLongPress = useCallback(() => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -730,17 +1418,54 @@ export default function MushafReader() {
         y: e.clientY,
       });
 
+      cancelLongPress();
+      longPressTriggeredRef.current = false;
+
       if (activePointersRef.current.size === 1) {
+        const downX = e.clientX;
+        const downY = e.clientY;
         gestureRef.current = {
-          startX: e.clientX,
-          startY: e.clientY,
+          startX: downX,
+          startY: downY,
           startTime: performance.now(),
-          lastX: e.clientX,
-          lastY: e.clientY,
+          lastX: downX,
+          lastY: downY,
           moved: false,
           pinching: false,
           lastPinchDist: 0,
         };
+
+        if (e.button === 0 || e.pointerType !== "mouse") {
+          longPressTimerRef.current = setTimeout(() => {
+            longPressTimerRef.current = null;
+            const gesture = gestureRef.current;
+            if (
+              !gesture ||
+              gesture.moved ||
+              gesture.pinching ||
+              activePointersRef.current.size !== 1 ||
+              loadingPageRef.current
+            ) {
+              return;
+            }
+            const target = resolveCanvasTarget(downX, downY);
+            if (!target) return;
+
+            longPressTriggeredRef.current = true;
+            if (target.kind === "ayahMark") {
+              navigator.vibrate?.(14);
+              openAyahSheet(target.surah, target.ayah);
+            } else {
+              navigator.vibrate?.(12);
+              openWordMenu(
+                target.wordIndex,
+                target.surah,
+                target.ayah,
+                target.wordInAyah
+              );
+            }
+          }, 420);
+        }
       } else if (activePointersRef.current.size === 2) {
         const pts = Array.from(activePointersRef.current.values());
         const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
@@ -751,7 +1476,7 @@ export default function MushafReader() {
         }
       }
     },
-    []
+    [cancelLongPress, openAyahSheet, openWordMenu, resolveCanvasTarget]
   );
 
   const handlePointerMove = useCallback(
@@ -769,6 +1494,7 @@ export default function MushafReader() {
       if (!gesture || !engine || !page || !stage || !page.currentLayout) return;
 
       if (activePointersRef.current.size === 2) {
+        cancelLongPress();
         const pts = Array.from(activePointersRef.current.values());
         const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
         if (gesture.lastPinchDist > 0 && dist > 0) {
@@ -792,6 +1518,7 @@ export default function MushafReader() {
         Math.hypot(e.clientX - gesture.startX, e.clientY - gesture.startY) > 6
       ) {
         gesture.moved = true;
+        cancelLongPress();
       }
 
       if (viewRef.current.scale > 1.02) {
@@ -808,15 +1535,21 @@ export default function MushafReader() {
         drawFrame();
       }
     },
-    [applyZoom, drawFrame]
+    [applyZoom, cancelLongPress, drawFrame]
   );
 
   const handlePointerUp = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
+      cancelLongPress();
       activePointersRef.current.delete(e.pointerId);
       const gesture = gestureRef.current;
       if (activePointersRef.current.size === 0) {
         gestureRef.current = null;
+      }
+
+      if (longPressTriggeredRef.current) {
+        longPressTriggeredRef.current = false;
+        return;
       }
 
       const page = pageRef.current;
@@ -828,32 +1561,25 @@ export default function MushafReader() {
       const totalDy = e.clientY - gesture.startY;
 
       if (!gesture.moved && Math.hypot(totalDx, totalDy) < 6) {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const vx = e.clientX - rect.left;
-        const vy = e.clientY - rect.top;
-        const layoutPt = page.viewToLayout(viewRef.current, vx, vy);
-        const hit = page.hitTest(layoutPt.x, layoutPt.y);
-
-        if (hit && hit.word >= 0 && hit.isExact) {
-          const key = hit.ayahKey || page.wordKey(hit.word);
-          const [sStr, aStr] = key.split(":");
-          const surah = Number(sStr);
-          const ayah = Number(aStr);
-          if (Number.isInteger(surah) && Number.isInteger(ayah)) {
-            highlightAyahOnPage("selection", surah, ayah);
-            const surahName =
-              atlasRef.current?.surah(surah)?.arabic ??
-              `سورة ${toArabicDigits(surah)}`;
-            const text = page.text(`${surah}:${ayah}`, {
-              form: "rasm_uthmani",
-            });
-            setSelectedAyah({ surah, ayah, surahName, text });
+        const target = resolveCanvasTarget(e.clientX, e.clientY);
+        if (target) {
+          if (memorizationActiveRef.current && target.kind === "word") {
+            const hiddenSet = page.maskHidden();
+            if (hiddenSet.includes(target.wordIndex)) {
+              page.unmaskWord(target.wordIndex);
+            } else {
+              page.maskWord(target.wordIndex);
+            }
+            setHiddenWordCount(page.maskHidden().length);
+            drawFrame();
             return;
           }
+          openAyahSheet(target.surah, target.ayah);
+          return;
         }
 
-        // Tapping outside words toggles clean reading mode vs overlay controls.
-        if (selectedAyah) {
+        // Tapping outside words/medallions clears active selection or toggles chrome.
+        if (selectedAyah || selectedWord) {
           clearSelection();
         } else {
           setControlsVisible((v) => !v);
@@ -871,11 +1597,47 @@ export default function MushafReader() {
         // Mushaf pages are strictly RTL: swipe right (dx > 0) turns to the next page (+1).
         const delta = engineRef.current.swipePages(totalDx, totalDy, vx, vy);
         if (delta !== 0) {
-          void loadPage(pageNumberRef.current + delta);
+          const step = spreadActiveRef.current ? 2 : 1;
+          const next = Math.min(
+            604,
+            Math.max(1, pageNumberRef.current + delta * step)
+          );
+          if (next !== pageNumberRef.current) {
+            void loadPage(next);
+          }
         }
       }
     },
-    [clearSelection, highlightAyahOnPage, loadPage, selectedAyah]
+    [
+      cancelLongPress,
+      clearSelection,
+      drawFrame,
+      loadPage,
+      openAyahSheet,
+      resolveCanvasTarget,
+      selectedAyah,
+      selectedWord,
+    ]
+  );
+
+  const handleCanvasContextMenu = useCallback(
+    (e: React.MouseEvent<HTMLCanvasElement>) => {
+      e.preventDefault();
+      cancelLongPress();
+      const target = resolveCanvasTarget(e.clientX, e.clientY);
+      if (!target) return;
+      if (target.kind === "ayahMark") {
+        openAyahSheet(target.surah, target.ayah);
+      } else {
+        openWordMenu(
+          target.wordIndex,
+          target.surah,
+          target.ayah,
+          target.wordInAyah
+        );
+      }
+    },
+    [cancelLongPress, openAyahSheet, openWordMenu, resolveCanvasTarget]
   );
 
   const handleSetGreenBookmark = useCallback(() => {
@@ -1005,22 +1767,47 @@ export default function MushafReader() {
     }
   }, [selectedAyah, showMessage]);
 
-  const handleShareSelectedAyah = useCallback(async () => {
+  const openShareModal = useCallback(
+    (payload: {
+      surah: number;
+      ayah: number;
+      page: number;
+      surahName: string;
+      text: string;
+      qvpPage?: QvpPage | null;
+    }) => {
+      const stripped =
+        payload.qvpPage?.text(`${payload.surah}:${payload.ayah}`, {
+          form: "rasm",
+        }) ||
+        engineRef.current?.strip(payload.text) ||
+        payload.text;
+      setActiveModal({
+        type: "share",
+        surah: payload.surah,
+        ayah: payload.ayah,
+        page: payload.page,
+        surahName: payload.surahName,
+        textWithDiacritics: payload.text,
+        textWithoutDiacritics: stripped,
+      });
+    },
+    []
+  );
+
+  const handleShareSelectedAyah = useCallback(() => {
     if (!selectedAyah) return;
-    const formatted = `«${selectedAyah.text}»\n[سورة ${selectedAyah.surahName}: ${toArabicDigits(selectedAyah.ayah)}]`;
-    if (typeof navigator !== "undefined" && navigator.share) {
-      try {
-        await navigator.share({
-          title: `سورة ${selectedAyah.surahName} - آية ${toArabicDigits(selectedAyah.ayah)}`,
-          text: formatted,
-        });
-        return;
-      } catch {
-        // Fallback to copy.
-      }
-    }
-    await handleCopySelectedAyah();
-  }, [handleCopySelectedAyah, selectedAyah]);
+    const s = selectedAyah;
+    clearSelection();
+    openShareModal({
+      surah: s.surah,
+      ayah: s.ayah,
+      page: pageNumber,
+      surahName: s.surahName,
+      text: s.text,
+      qvpPage: pageRef.current,
+    });
+  }, [clearSelection, openShareModal, pageNumber, selectedAyah]);
 
   const handleNavigateTafsirAyah = useCallback(
     async (delta: -1 | 1) => {
@@ -1094,86 +1881,203 @@ export default function MushafReader() {
       dir="rtl"
       className={`relative flex h-dvh w-full flex-col overflow-hidden select-none transition-colors duration-200 ${pageBg}`}
     >
-      {/* Subtle Mushaf Running Header (always visible, matches Screenshot 6) */}
-      {!initializing && !error && (
-        <div
-          className={`flex shrink-0 items-center justify-between px-6 pb-1 pt-2.5 text-xs font-medium ${headerMuted}`}
-        >
-          <span>{juzLabel(pageMeta.juz)}</span>
-          <span>{pageMeta.surahName}</span>
-        </div>
-      )}
-
-      {/* Mushaf Page Stage */}
-      <main
-        ref={stageRef}
-        className="relative flex-1 overflow-hidden touch-none"
-      >
-        {initializing ? (
-          <div className="flex h-full w-full items-center justify-center">
+      {/* Subtle Mushaf Running Header showing Juz + ALL Surah names on the page(s) when reading */}
+      {!initializing && !error && !controlsVisible && (
+        spreadActive && companionPageNumber ? (
+          <div
+            dir="rtl"
+            className={`grid shrink-0 grid-cols-2 divide-x divide-x-reverse text-xs font-medium ${
+              isDark ? "divide-white/10" : "divide-[#D9CBB4]"
+            } ${headerMuted}`}
+          >
             <div
-              className={`h-9 w-9 animate-spin rounded-full border-3 border-t-transparent ${
-                isDark ? "border-[#ECE7DC]" : "border-[#176B45]"
+              className={`flex items-center justify-between px-6 pb-1 pt-2.5 ${
+                pageNumber % 2 === 1 ? "order-1" : "order-2"
               }`}
-              role="status"
-              aria-label="جاري تحميل المصحف"
-            />
-          </div>
-        ) : error ? (
-          <div className="flex h-full w-full items-center justify-center p-6">
-            <div className="flex max-w-[520px] flex-col items-center text-center">
-              <CloudOff className="mb-4 h-12 w-12 opacity-80" strokeWidth={1.6} />
-              <h1 className="mb-2 text-xl font-medium">
-                تعذر تحميل بيانات المصحف
-              </h1>
-              <p className="mb-5 text-sm opacity-75 select-text">{error}</p>
-              <button
-                type="button"
-                onClick={handleRetry}
-                className="inline-flex items-center gap-2 rounded-full bg-[#176B45] px-5 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90"
-              >
-                <RefreshCw className="h-4 w-4" />
-                <span>إعادة المحاولة</span>
-              </button>
+            >
+              <span>{juzLabel(pageMeta.juz)}</span>
+              <span className="truncate">
+                {pageMeta.surahNames.length > 0
+                  ? pageMeta.surahNames.join(" ")
+                  : pageMeta.surahName}
+              </span>
+            </div>
+            <div
+              className={`flex items-center justify-between px-6 pb-1 pt-2.5 ${
+                pageNumber % 2 === 1 ? "order-2" : "order-1"
+              }`}
+            >
+              <span>{juzLabel(companionMeta.juz)}</span>
+              <span className="truncate">
+                {companionMeta.surahNames.length > 0
+                  ? companionMeta.surahNames.join(" ")
+                  : companionMeta.surahName}
+              </span>
             </div>
           </div>
         ) : (
-          <>
-            <canvas
-              ref={canvasRef}
-              onWheel={handleWheel}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
-              className="block h-full w-full cursor-pointer touch-none"
-            />
-            {loadingPage && (
-              <div
-                className={`absolute inset-x-0 top-0 h-0.5 overflow-hidden ${
-                  isDark ? "bg-white/10" : "bg-[#E4D9C9]"
-                }`}
-              >
-                <div className="h-full w-1/3 animate-pulse bg-[#176B45]" />
-              </div>
-            )}
-          </>
-        )}
-      </main>
-
-      {/* Clean Page Footer Number when overlay hidden (matches Screenshot 6) */}
-      {!initializing && !error && !controlsVisible && (
-        <div className="flex shrink-0 justify-center pb-2.5 pt-0.5">
-          <span
-            className={`rounded-full border px-3.5 py-0.5 text-xs ${
-              isDark
-                ? "border-[#ECE7DC]/20 text-[#ECE7DC]/65"
-                : "border-[#8B7B65]/35 text-[#8B7B65]"
-            }`}
+          <div
+            className={`flex shrink-0 items-center justify-between px-6 pb-1 pt-2.5 text-xs font-medium ${headerMuted}`}
           >
-            {toArabicDigits(pageNumber)}
-          </span>
-        </div>
+            <span>{juzLabel(pageMeta.juz)}</span>
+            <span className="truncate">
+              {pageMeta.surahNames.length > 0
+                ? pageMeta.surahNames.join(" ")
+                : pageMeta.surahName}
+            </span>
+          </div>
+        )
+      )}
+
+      {/* Mushaf Page Stage (Single Page or Classic RTL Two-Page Spread on Desktop) */}
+      <div
+        dir="rtl"
+        className={`relative mx-auto min-h-0 w-full flex-1 overflow-hidden ${
+          spreadActive && companionPageNumber
+            ? "grid max-w-[960px] grid-cols-2"
+            : "flex max-w-[490px]"
+        }`}
+      >
+        <main
+          ref={stageRef}
+          className={`relative min-h-0 flex-1 overflow-hidden touch-none ${
+            spreadActive && companionPageNumber
+              ? pageNumber % 2 === 1
+                ? `order-1 border-l ${isDark ? "border-white/10" : "border-[#D9CBB4]/80"}`
+                : `order-2 border-r ${isDark ? "border-white/10" : "border-[#D9CBB4]/80"}`
+              : ""
+          }`}
+        >
+          {initializing ? (
+            <div className="flex h-full w-full items-center justify-center">
+              <div
+                className={`h-9 w-9 animate-spin rounded-full border-3 border-t-transparent ${
+                  isDark ? "border-[#ECE7DC]" : "border-[#176B45]"
+                }`}
+                role="status"
+                aria-label="جاري تحميل المصحف"
+              />
+            </div>
+          ) : error ? (
+            <div className="flex h-full w-full items-center justify-center p-6">
+              <div className="flex max-w-[520px] flex-col items-center text-center">
+                <CloudOff className="mb-4 h-12 w-12 opacity-80" strokeWidth={1.6} />
+                <h1 className="mb-2 text-xl font-medium">
+                  تعذر تحميل بيانات المصحف
+                </h1>
+                <p className="mb-5 text-sm opacity-75 select-text">{error}</p>
+                <button
+                  type="button"
+                  onClick={handleRetry}
+                  className="inline-flex items-center gap-2 rounded-full bg-[#176B45] px-5 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  <span>إعادة المحاولة</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div
+                ref={ornamentsLayerRef}
+                style={{ transformOrigin: "0 0" }}
+                className="pointer-events-none absolute inset-0"
+              >
+                <MushafOrnamentsOverlay
+                  headers={surahHeaders}
+                  scale={1}
+                  offsetX={0}
+                  offsetY={0}
+                  isDark={isDark}
+                  oledBlack={oledActive}
+                />
+              </div>
+              <canvas
+                ref={canvasRef}
+                data-testid="mushaf-canvas"
+                onWheel={handleWheel}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                onContextMenu={handleCanvasContextMenu}
+                className="relative z-10 block h-full w-full cursor-pointer select-none touch-none [-webkit-touch-callout:none]"
+              />
+              {loadingPage && (
+                <div
+                  className={`absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden ${
+                    isDark ? "bg-white/10" : "bg-[#E4D9C9]"
+                  }`}
+                >
+                  <div className="h-full w-1/3 animate-pulse bg-[#176B45]" />
+                </div>
+              )}
+            </>
+          )}
+        </main>
+
+        {/* Companion Page for Classic RTL Two-Page Spread */}
+        {spreadActive && companionPageNumber && (
+          <div
+            ref={companionStageRef}
+            className={`relative min-h-0 flex-1 overflow-hidden ${
+              pageNumber % 2 === 1 ? "order-2" : "order-1"
+            } opacity-95 transition-opacity hover:opacity-100`}
+          >
+            <div
+              ref={companionOrnamentsLayerRef}
+              style={{ transformOrigin: "0 0" }}
+              className="pointer-events-none absolute inset-0"
+            >
+              <MushafOrnamentsOverlay
+                headers={companionSurahHeaders}
+                scale={1}
+                offsetX={0}
+                offsetY={0}
+                isDark={isDark}
+                oledBlack={oledActive}
+              />
+            </div>
+            <canvas
+              ref={companionCanvasRef}
+              data-testid="mushaf-companion-canvas"
+              onClick={() => void loadPage(companionPageNumber)}
+              title={`الانتقال إلى الصفحة ${toArabicDigits(companionPageNumber)}`}
+              className="relative z-10 block h-full w-full cursor-pointer select-none"
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Ornamental Page Cartouche Footer when overlay hidden */}
+      {!initializing && !error && !controlsVisible && (
+        spreadActive && companionPageNumber ? (
+          <div dir="rtl" className="grid shrink-0 grid-cols-2">
+            <div className={pageNumber % 2 === 1 ? "order-1" : "order-2"}>
+              <PageCartoucheFooter
+                pageNumber={pageNumber}
+                hizbNumber={pageMeta.hizbNumber}
+                isDark={isDark}
+                oledBlack={oledActive}
+              />
+            </div>
+            <div className={pageNumber % 2 === 1 ? "order-2" : "order-1"}>
+              <PageCartoucheFooter
+                pageNumber={companionPageNumber}
+                hizbNumber={companionMeta.hizbNumber}
+                isDark={isDark}
+                oledBlack={oledActive}
+              />
+            </div>
+          </div>
+        ) : (
+          <PageCartoucheFooter
+            pageNumber={pageNumber}
+            hizbNumber={pageMeta.hizbNumber}
+            isDark={isDark}
+            oledBlack={oledActive}
+          />
+        )
       )}
 
       {/* Floating Overlay Chrome (matches Screenshot 7) */}
@@ -1188,7 +2092,7 @@ export default function MushafReader() {
               transition={{ duration: 0.16 }}
               className={`absolute inset-x-0 top-0 z-20 flex h-14 items-center justify-between px-4 backdrop-blur-sm ${overlayBg}`}
             >
-              <div className={`flex items-center gap-2 ${accent}`}>
+              <div className={`flex items-center gap-1.5 sm:gap-2 ${accent}`}>
                 <button
                   type="button"
                   title="الإعدادات"
@@ -1216,6 +2120,55 @@ export default function MushafReader() {
                 >
                   <Search className="h-6 w-6" strokeWidth={1.85} />
                 </button>
+                <button
+                  type="button"
+                  title="وضع اختبار الحفظ"
+                  aria-label={
+                    memorizationActive ? "إيقاف وضع الحفظ" : "وضع اختبار الحفظ"
+                  }
+                  onClick={() => {
+                    clearSelection();
+                    setAudioControlsOpen(false);
+                    setMemorizationActive((v) => !v);
+                  }}
+                  className={`flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
+                    memorizationActive ? "bg-[#176B45]/15" : ""
+                  }`}
+                >
+                  {memorizationActive ? (
+                    <EyeOff className="h-6 w-6" strokeWidth={1.85} />
+                  ) : (
+                    <Eye className="h-6 w-6" strokeWidth={1.85} />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  title={
+                    state.spreadEnabled ? "عرض صفحة واحدة" : "عرض صفحتين"
+                  }
+                  aria-label={
+                    state.spreadEnabled ? "عرض صفحة واحدة" : "عرض صفحتين"
+                  }
+                  onClick={() =>
+                    setState((prev) => ({
+                      ...prev,
+                      spreadEnabled: !prev.spreadEnabled,
+                    }))
+                  }
+                  className={`hidden h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-black/5 dark:hover:bg-white/10 lg:flex ${
+                    state.spreadEnabled ? "bg-[#176B45]/15" : ""
+                  }`}
+                >
+                  <Columns2 className="h-5 w-5" strokeWidth={1.85} />
+                </button>
+              </div>
+
+              <div
+                className={`hidden truncate px-3 text-xs font-semibold md:block ${headerMuted}`}
+              >
+                {spreadActive && companionPageNumber
+                  ? `${juzLabel(pageMeta.juz)} • ص ${toArabicDigits(Math.min(pageNumber, companionPageNumber))}–${toArabicDigits(Math.max(pageNumber, companionPageNumber))}`
+                  : `${juzLabel(pageMeta.juz)} • ${pageMeta.surahNames.length > 0 ? pageMeta.surahNames.join(" ") : pageMeta.surahName} • ص ${toArabicDigits(pageNumber)}`}
               </div>
 
               <button
@@ -1231,16 +2184,71 @@ export default function MushafReader() {
               </button>
             </motion.header>
 
-            {/* Bottom Floating Reciter Pill */}
+            {/* Bottom Floating Reciter Pill + Memorization Audio Popover */}
             <motion.div
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 12 }}
               transition={{ duration: 0.16 }}
-              className="pointer-events-none absolute inset-x-0 bottom-[66px] z-20 flex justify-center px-4"
+              className="pointer-events-none absolute inset-x-0 bottom-[66px] z-20 flex flex-col items-center px-4"
             >
+              <AnimatePresence>
+                {audioControlsOpen && (
+                  <AudioControlsPopover
+                    repeatCount={state.audioRepeatCount}
+                    speed={state.audioSpeed}
+                    sleepMode={sleepMode}
+                    sleepSecondsLeft={sleepSecondsLeft}
+                    pageAyahKeys={pageAyahKeys}
+                    rangeLoop={rangeLoop}
+                    isDark={isDark}
+                    oledBlack={oledActive}
+                    onChangeRepeat={(count) =>
+                      setState((prev) => ({
+                        ...prev,
+                        audioRepeatCount: count,
+                      }))
+                    }
+                    onChangeSpeed={(speed) =>
+                      setState((prev) => ({ ...prev, audioSpeed: speed }))
+                    }
+                    onSelectSleepTimer={(mode) => {
+                      setSleepMode(mode);
+                      if (mode === "off" || mode === "page") {
+                        setSleepSecondsLeft(null);
+                      } else {
+                        setSleepSecondsLeft(Number(mode) * 60);
+                      }
+                    }}
+                    onChangeRangeLoop={(next) => setRangeLoop(next)}
+                    onPlayRangeLoop={() => {
+                      if (pageAyahKeys.length === 0) return;
+                      const safeStart = Math.max(
+                        0,
+                        Math.min(rangeLoop.startIndex, pageAyahKeys.length - 1)
+                      );
+                      const safeEnd = Math.max(
+                        safeStart,
+                        Math.min(rangeLoop.endIndex, pageAyahKeys.length - 1)
+                      );
+                      const nextLoop: AyahRangeLoopConfig = {
+                        enabled: true,
+                        startIndex: safeStart,
+                        endIndex: safeEnd,
+                      };
+                      rangeLoopRef.current = nextLoop;
+                      setRangeLoop(nextLoop);
+                      playLimitRef.current = { mode: "continuous" };
+                      setAudioControlsOpen(false);
+                      playAyahQueue(pageAyahKeys, safeStart);
+                    }}
+                    onClose={() => setAudioControlsOpen(false)}
+                  />
+                )}
+              </AnimatePresence>
+
               <div
-                className={`pointer-events-auto flex h-12 items-center gap-4 rounded-2xl px-4 shadow-md ring-1 ${
+                className={`pointer-events-auto flex h-12 items-center gap-2 rounded-2xl px-3 shadow-md ring-1 ${
                   oledActive
                     ? "bg-[#151515] text-[#ECE7DC] ring-white/10"
                     : isDark
@@ -1273,8 +2281,43 @@ export default function MushafReader() {
                     {activeReciter.name}
                   </span>
                   {playingAyah && (
-                    <span className="mr-1 rounded-full bg-black/10 px-1.5 py-0.5 text-[11px] dark:bg-white/15">
+                    <span className="mr-1 rounded-full bg-black/10 px-1.5 py-0.5 text-[11px] tabular-nums dark:bg-white/15">
                       {toArabicDigits(playingAyah.ayah)}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAudioControlsOpen((v) => !v)}
+                  aria-label="إعدادات التكرار والسرعة ومؤقت النوم"
+                  title="إعدادات التلاوة والحفظ"
+                  className={`flex h-9 items-center gap-1 rounded-xl px-2 hover:bg-black/5 dark:hover:bg-white/10 ${
+                    audioControlsOpen ? "bg-[#176B45]/12" : ""
+                  } ${accent}`}
+                >
+                  <SlidersHorizontal className="h-4 w-4" />
+                  {(state.audioRepeatCount !== 1 ||
+                    state.audioSpeed !== 1 ||
+                    sleepMode !== "off") && (
+                    <span className="text-[11px] font-semibold tabular-nums">
+                      {[
+                        state.audioRepeatCount === 0
+                          ? "∞"
+                          : state.audioRepeatCount > 1
+                            ? `${toArabicDigits(state.audioRepeatCount)}×`
+                            : null,
+                        state.audioSpeed !== 1
+                          ? `${toArabicDigits(String(state.audioSpeed).replace(".", "٫"))}×`
+                          : null,
+                        sleepMode === "page"
+                          ? "صفحة"
+                          : sleepSecondsLeft !== null
+                            ? formatSleepCountdown(sleepSecondsLeft)
+                            : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </span>
                   )}
                 </button>
@@ -1366,6 +2409,57 @@ export default function MushafReader() {
         )}
       </AnimatePresence>
 
+      {/* Memorization (Hifz) Hide/Reveal Bar */}
+      <AnimatePresence>
+        {memorizationActive && !initializing && !error && (
+          <MemorizationBar
+            maskStyle={state.memorizationMaskStyle}
+            hiddenCount={hiddenWordCount}
+            isDark={isDark}
+            oledBlack={oledActive}
+            onChangeStyle={(style) =>
+              setState((prev) => ({ ...prev, memorizationMaskStyle: style }))
+            }
+            onRevealNextWord={() => {
+              const page = pageRef.current;
+              if (!page) return;
+              page.unmaskNext(1);
+              setHiddenWordCount(page.maskHidden().length);
+              drawFrame();
+            }}
+            onRevealNextLine={() => {
+              const page = pageRef.current;
+              if (!page) return;
+              page.unmaskNext(5);
+              setHiddenWordCount(page.maskHidden().length);
+              drawFrame();
+            }}
+            onHidePrevious={() => {
+              const page = pageRef.current;
+              if (!page) return;
+              page.maskBack(1);
+              setHiddenWordCount(page.maskHidden().length);
+              drawFrame();
+            }}
+            onRevealAll={() => {
+              const page = pageRef.current;
+              if (!page) return;
+              page.unmaskAll();
+              setHiddenWordCount(page.maskHidden().length);
+              drawFrame();
+            }}
+            onHideAll={() => {
+              const page = pageRef.current;
+              if (!page) return;
+              page.maskAll();
+              setHiddenWordCount(page.maskHidden().length);
+              drawFrame();
+            }}
+            onClose={() => setMemorizationActive(false)}
+          />
+        )}
+      </AnimatePresence>
+
       {/* Ayah Tap Bottom Sheet */}
       <AnimatePresence>
         {selectedAyah && (
@@ -1381,7 +2475,7 @@ export default function MushafReader() {
             oledBlack={oledActive}
             onToggleStar={handleToggleStar}
             onCopy={() => void handleCopySelectedAyah()}
-            onShare={() => void handleShareSelectedAyah()}
+            onShare={handleShareSelectedAyah}
             onSetGreenBookmark={handleSetGreenBookmark}
             onAddCustomBookmark={handleAddCustomBookmark}
             onPlay={() =>
@@ -1412,6 +2506,53 @@ export default function MushafReader() {
         )}
       </AnimatePresence>
 
+      {/* Word Long-Press Menu */}
+      <AnimatePresence>
+        {selectedWord && (
+          <WordMenuModal
+            word={selectedWord}
+            isDark={isDark}
+            oledBlack={oledActive}
+            onCopyWord={(withDiacritics) => {
+              const text = withDiacritics
+                ? selectedWord.wordUthmani
+                : selectedWord.wordPlain;
+              void navigator.clipboard
+                ?.writeText(text)
+                .then(() => showMessage("تم نسخ الكلمة"))
+                .catch(() => showMessage("تعذر النسخ إلى الحافظة"));
+            }}
+            onSearchWord={(q) => {
+              clearSelection();
+              setActiveModal({ type: "search", initialQuery: q });
+            }}
+            onPlayAyah={() =>
+              handlePlayFromAyah(
+                selectedWord.surah,
+                selectedWord.ayah,
+                "continuous"
+              )
+            }
+            onOpenTafsir={() => {
+              const w = selectedWord;
+              clearSelection();
+              setActiveModal({
+                type: "tafsir",
+                surah: w.surah,
+                ayah: w.ayah,
+                surahName: w.surahName,
+                text: w.ayahText,
+              });
+            }}
+            onOpenFullAyahSheet={() =>
+              openAyahSheet(selectedWord.surah, selectedWord.ayah)
+            }
+            onNotify={showMessage}
+            onClose={clearSelection}
+          />
+        )}
+      </AnimatePresence>
+
       {/* Modals & Drawer */}
       <AnimatePresence>
         {activeModal?.type === "drawer" && (
@@ -1424,6 +2565,7 @@ export default function MushafReader() {
             bookmarks={state.bookmarks}
             favorites={state.favorites}
             notes={state.notes}
+            history={state.history}
             khatmah={state.khatmah}
             isDark={isDark}
             oledBlack={oledActive}
@@ -1457,6 +2599,13 @@ export default function MushafReader() {
                 const nextPages = exists
                   ? prev.khatmah.completedPages.filter((p) => p !== pageNumber)
                   : [...prev.khatmah.completedPages, pageNumber];
+                const todayKey = localDateKey(new Date());
+                const prevLog = prev.khatmah.dailyLog ?? {};
+                const curCount = prevLog[todayKey] ?? 0;
+                const nextLog = {
+                  ...prevLog,
+                  [todayKey]: exists ? Math.max(0, curCount - 1) : curCount + 1,
+                };
                 return {
                   ...prev,
                   khatmah: {
@@ -1464,6 +2613,7 @@ export default function MushafReader() {
                     active: true,
                     startedAt: prev.khatmah.startedAt || Date.now(),
                     completedPages: nextPages,
+                    dailyLog: nextLog,
                   },
                 };
               })
@@ -1482,6 +2632,7 @@ export default function MushafReader() {
                   targetDays: prev.khatmah.targetDays,
                   completedPages: [],
                   startedAt: Date.now(),
+                  dailyLog: {},
                 },
               }))
             }
@@ -1505,10 +2656,10 @@ export default function MushafReader() {
                 text: ayah.text,
               })
             }
+            onOpenShare={(ayah) => openShareModal(ayah)}
             onJumpToAyah={(p, ayah) =>
               void loadPage(p, { highlightAyah: ayah, recordJump: true })
             }
-            onNotify={showMessage}
             onClose={() => setActiveModal(null)}
           />
         )}
@@ -1519,6 +2670,7 @@ export default function MushafReader() {
             engine={engineRef.current}
             currentPage={pageRef.current}
             repository={repositoryRef.current}
+            initialQuery={activeModal.initialQuery}
             isDark={isDark}
             oledBlack={oledActive}
             onSelectPage={(p, ayah) =>
@@ -1531,6 +2683,9 @@ export default function MushafReader() {
         {activeModal?.type === "reciters" && (
           <ReciterModal
             selectedReciterId={state.reciterId}
+            favoriteReciters={state.favoriteReciters}
+            currentPageNumber={pageNumber}
+            currentPageAyahKeys={pageAyahKeys}
             isDark={isDark}
             oledBlack={oledActive}
             onSelectReciter={(nextId) => {
@@ -1545,6 +2700,17 @@ export default function MushafReader() {
                 playAyahQueue(keys, idx >= 0 ? idx : 0, rec.folder);
               }
             }}
+            onToggleFavoriteReciter={(reciterId) =>
+              setState((prev) => {
+                const exists = prev.favoriteReciters.includes(reciterId);
+                return {
+                  ...prev,
+                  favoriteReciters: exists
+                    ? prev.favoriteReciters.filter((id) => id !== reciterId)
+                    : [...prev.favoriteReciters, reciterId],
+                };
+              })
+            }
             onNotify={showMessage}
             onClose={() => setActiveModal(null)}
           />
@@ -1557,6 +2723,7 @@ export default function MushafReader() {
             surahName={activeModal.surahName}
             ayahText={activeModal.text}
             enabledTafsirs={state.enabledTafsirs}
+            enabledTranslations={state.enabledTranslations}
             isDark={isDark}
             oledBlack={oledActive}
             onToggleTafsirSource={(id) =>
@@ -1572,7 +2739,42 @@ export default function MushafReader() {
                 };
               })
             }
+            onToggleTranslationSource={(id) =>
+              setState((prev) => {
+                const exists = prev.enabledTranslations.includes(id);
+                const next = exists
+                  ? prev.enabledTranslations.filter((x) => x !== id)
+                  : [...prev.enabledTranslations, id];
+                return {
+                  ...prev,
+                  enabledTranslations:
+                    next.length > 0 ? next : prev.enabledTranslations,
+                };
+              })
+            }
             onNavigateAyah={(delta) => void handleNavigateTafsirAyah(delta)}
+            onNotify={showMessage}
+            onClose={() => setActiveModal(null)}
+          />
+        )}
+
+        {activeModal?.type === "share" && (
+          <ShareAyahModal
+            surahName={activeModal.surahName}
+            ayahNumber={activeModal.ayah}
+            pageNumber={activeModal.page}
+            textWithDiacritics={activeModal.textWithDiacritics}
+            textWithoutDiacritics={activeModal.textWithoutDiacritics}
+            includeDiacritics={state.shareIncludeDiacritics}
+            cardTheme={state.shareCardTheme}
+            isDark={isDark}
+            oledBlack={oledActive}
+            onToggleDiacritics={(include) =>
+              setState((prev) => ({ ...prev, shareIncludeDiacritics: include }))
+            }
+            onChangeCardTheme={(theme) =>
+              setState((prev) => ({ ...prev, shareCardTheme: theme }))
+            }
             onNotify={showMessage}
             onClose={() => setActiveModal(null)}
           />

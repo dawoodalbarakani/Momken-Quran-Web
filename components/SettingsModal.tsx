@@ -2,13 +2,20 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowRight, Check, Download, Trash2, Upload } from "lucide-react";
+import { ArrowRight, Bell, Check, Download, Trash2, Upload } from "lucide-react";
+import PWAInstallButton from "@/components/PWAInstallButton";
 import type { QvpDataRepository } from "@/src/qvp/qvp-data-repository";
 import type {
   ReaderPersistedState,
   ThemePreference,
 } from "@/src/storage/reader-store";
 import { toArabicDigits } from "@/src/utils/arabic";
+import {
+  getNotificationPermission,
+  requestReminderPermission,
+  sendReadingNotification,
+  type NotificationPermissionState,
+} from "@/src/utils/reminders";
 
 interface SettingsModalProps {
   state: ReaderPersistedState;
@@ -45,10 +52,13 @@ export default function SettingsModal({
   });
   const [showThemePicker, setShowThemePicker] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
+  const [notifPermission, setNotifPermission] =
+    useState<NotificationPermissionState>("default");
   const abortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    setNotifPermission(getNotificationPermission());
     repository?.getCachedPageNumbers().then((pages) => {
       setCachedCount(pages.length);
     });
@@ -56,6 +66,36 @@ export default function SettingsModal({
       abortRef.current?.abort();
     };
   }, [repository]);
+
+  const handleToggleReminderWithPermission = async () => {
+    const turningOn = !state.reminderEnabled;
+    if (turningOn) {
+      const perm = await requestReminderPermission();
+      setNotifPermission(perm);
+      if (perm === "denied") {
+        onNotify("تم تفعيل التذكير داخل التطبيق (إشعارات المتصفح محجوبة)");
+      } else if (perm === "granted") {
+        onNotify(`سيتم إرسال تنبيه القراءة يومياً عند ${state.reminderTime}`);
+      }
+    }
+    onToggleReminder();
+  };
+
+  const handleSendTestReminder = async () => {
+    const perm = await requestReminderPermission();
+    setNotifPermission(perm);
+    if (
+      perm === "granted" &&
+      sendReadingNotification(
+        "وردك اليومي من مصحف ممكن",
+        "حان وقت تلاوة وردك اليومي من القرآن الكريم."
+      )
+    ) {
+      onNotify("تم إرسال تنبيه القراءة التجريبي");
+    } else {
+      onNotify("تذكير: حان وقت تلاوة وردك اليومي من القرآن الكريم");
+    }
+  };
 
   const handleDownloadAll = async () => {
     if (!repository || downloading) return;
@@ -250,9 +290,14 @@ export default function SettingsModal({
           <button
             type="button"
             onClick={onToggleThematic}
-            className="flex w-full items-center justify-between py-3 text-right"
+            className="flex w-full items-center justify-between gap-4 py-3 text-right"
           >
-            <span className="text-base font-medium">التفصيل الموضوعي</span>
+            <div>
+              <div className="text-base font-medium">التفصيل الموضوعي</div>
+              <div className={`mt-0.5 text-xs ${muted}`}>
+                تمييز علامات الوقف والضبط ورؤوس الآيات بألوان متدرجة.
+              </div>
+            </div>
             <span
               className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border-2 ${
                 state.thematicBreakdown
@@ -269,41 +314,62 @@ export default function SettingsModal({
         <section className="px-5 py-4">
           <div className={`mb-3 text-sm font-medium ${muted}`}>أخرى</div>
 
-          <div className="flex items-center justify-between py-3">
-            <button
-              type="button"
-              onClick={onToggleReminder}
-              className="flex-1 text-right"
-            >
-              <div className="text-base font-medium">التذكيرات</div>
-              <div className={`mt-0.5 text-xs ${muted}`}>
-                {state.reminderEnabled
-                  ? `تذكير يومي بالورد عند ${state.reminderTime}`
-                  : "تذكير يومي لقراءة الورد"}
-              </div>
-            </button>
-            <div className="flex items-center gap-2">
-              {state.reminderEnabled && (
-                <input
-                  type="time"
-                  value={state.reminderTime}
-                  onChange={(e) => onChangeReminderTime(e.target.value)}
-                  className="rounded-lg border border-black/15 bg-transparent px-2 py-1 text-xs dark:border-white/15"
-                />
-              )}
+          <div className="py-3">
+            <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={onToggleReminder}
-                aria-label="تفعيل التذكيرات"
-                className={`flex h-5 w-5 items-center justify-center rounded border-2 ${
-                  state.reminderEnabled
-                    ? "border-[#176B45] bg-[#176B45] text-white"
-                    : "border-[#176B45]"
-                }`}
+                onClick={() => void handleToggleReminderWithPermission()}
+                className="flex-1 text-right"
               >
-                {state.reminderEnabled && <Check className="h-3.5 w-3.5" />}
+                <div className="text-base font-medium">التذكيرات</div>
+                <div className={`mt-0.5 text-xs ${muted}`}>
+                  {state.reminderEnabled
+                    ? `تذكير يومي بالورد عند ${state.reminderTime}`
+                    : "تذكير يومي لقراءة الورد"}
+                </div>
               </button>
+              <div className="flex items-center gap-2">
+                {state.reminderEnabled && (
+                  <input
+                    type="time"
+                    value={state.reminderTime}
+                    onChange={(e) => onChangeReminderTime(e.target.value)}
+                    className="rounded-lg border border-black/15 bg-transparent px-2 py-1 text-xs dark:border-white/15"
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleToggleReminderWithPermission()}
+                  aria-label="تفعيل التذكيرات"
+                  className={`flex h-5 w-5 items-center justify-center rounded border-2 ${
+                    state.reminderEnabled
+                      ? "border-[#176B45] bg-[#176B45] text-white"
+                      : "border-[#176B45]"
+                  }`}
+                >
+                  {state.reminderEnabled && <Check className="h-3.5 w-3.5" />}
+                </button>
+              </div>
             </div>
+            {state.reminderEnabled && (
+              <div className="mt-2.5 flex items-center justify-between gap-2">
+                <span className={`text-[11px] ${muted}`}>
+                  {notifPermission === "granted"
+                    ? "إشعارات المتصفح مفعلة"
+                    : notifPermission === "denied"
+                      ? "إشعارات المتصفح محظورة — يظهر التذكير داخل التطبيق"
+                      : "اضغط اختبار لمنح إذن إشعارات المتصفح"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleSendTestReminder()}
+                  className="inline-flex items-center gap-1 rounded-xl bg-black/5 px-2.5 py-1.5 text-[11px] font-semibold hover:bg-black/10 dark:bg-white/10"
+                >
+                  <Bell className="h-3 w-3" />
+                  <span>اختبار التنبيه</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Restore Backup */}
@@ -397,6 +463,9 @@ export default function SettingsModal({
               </button>
             </div>
           </div>
+
+          {/* PWA Install Button */}
+          <PWAInstallButton isDark={isDark} oledBlack={state.oledBlack} />
 
           {/* About */}
           <button

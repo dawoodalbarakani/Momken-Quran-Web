@@ -4,18 +4,31 @@ import { useCallback, useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { ArrowRight, X } from "lucide-react";
 import type { QvpDataRepository } from "@/src/qvp/qvp-data-repository";
-import type { QvpAtlas, QvpEngine, QvpPage, QvpSurahInfo } from "@/src/qvp/types";
+import type {
+  QvpAtlas,
+  QvpEngine,
+  QvpPage,
+  QvpSurahInfo,
+} from "@/src/qvp/types";
 import { toArabicDigits } from "@/src/utils/arabic";
 
 interface WordSearchHit {
   page: number;
-  word: number;
   surah: number;
   ayah: number;
   juz: number | null;
   surahName: string;
   ayahText: string;
-  wordKey: string;
+  key: string;
+}
+
+interface RemoteSearchResponse {
+  matches?: Array<{
+    surah: number;
+    ayah: number;
+    surahArabic: string;
+    text: string;
+  }>;
 }
 
 interface SearchModalProps {
@@ -23,6 +36,7 @@ interface SearchModalProps {
   engine: QvpEngine | null;
   currentPage: QvpPage | null;
   repository: QvpDataRepository | null;
+  initialQuery?: string;
   isDark: boolean;
   oledBlack: boolean;
   onSelectPage: (page: number, ayah?: { surah: number; ayah: number }) => void;
@@ -34,12 +48,13 @@ export default function SearchModal({
   engine,
   currentPage,
   repository,
+  initialQuery = "",
   isDark,
   oledBlack,
   onSelectPage,
   onClose,
 }: SearchModalProps) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [surahHits, setSurahHits] = useState<QvpSurahInfo[]>([]);
   const [wordHits, setWordHits] = useState<WordSearchHit[]>([]);
   const [cachedCount, setCachedCount] = useState(0);
@@ -62,7 +77,6 @@ export default function SearchModal({
 
       setSurahHits(atlas.searchSurahs(q).slice(0, 8));
 
-      if (!engine || !repository) return;
       setSearching(true);
       try {
         const hits: WordSearchHit[] = [];
@@ -80,7 +94,7 @@ export default function SearchModal({
             const [sStr, aStr] = m.wordKey.split(":");
             const surah = Number(sStr);
             const ayah = Number(aStr);
-            const ayahKey = `${pg.page}:${surah}:${ayah}`;
+            const ayahKey = `${surah}:${ayah}`;
             if (seenKeys.has(ayahKey)) continue;
             seenKeys.add(ayahKey);
             const surahName = atlas.surah(surah)?.arabic ?? `سورة ${surah}`;
@@ -90,13 +104,12 @@ export default function SearchModal({
             });
             hits.push({
               page: pg.page,
-              word: m.word,
               surah,
               ayah,
               juz,
               surahName,
               ayahText: ayahText || m.text,
-              wordKey: m.wordKey,
+              key: `${pg.page}-${ayahKey}`,
             });
           }
         };
@@ -105,15 +118,50 @@ export default function SearchModal({
           collectFromPage(currentPage, 12);
         }
 
-        const cachedPages = await repository.getCachedPageNumbers();
-        for (const pNum of cachedPages) {
-          if (hits.length >= 40) break;
-          if (currentPage && pNum === currentPage.page) continue;
-          const pg = await repository.loadPage(engine, pNum);
+        if (engine && repository) {
+          const cachedPages = await repository.getCachedPageNumbers();
+          for (const pNum of cachedPages) {
+            if (hits.length >= 25) break;
+            if (currentPage && pNum === currentPage.page) continue;
+            const pg = await repository.loadPage(engine, pNum);
+            try {
+              collectFromPage(pg, 8);
+            } finally {
+              pg.free();
+            }
+          }
+        }
+
+        // Hybrid fallback/expansion across all 604 pages via server search API
+        if (q.length >= 2 && cachedCount < 604) {
           try {
-            collectFromPage(pg, 10);
-          } finally {
-            pg.free();
+            const res = await fetch(
+              `/api/search?q=${encodeURIComponent(q)}`
+            );
+            if (res.ok) {
+              const data = (await res.json()) as RemoteSearchResponse;
+              for (const m of data.matches ?? []) {
+                const ayahKey = `${m.surah}:${m.ayah}`;
+                if (seenKeys.has(ayahKey)) continue;
+                const mappedPage = atlas.pageOf(m.surah, m.ayah);
+                if (!mappedPage) continue;
+                seenKeys.add(ayahKey);
+                hits.push({
+                  page: mappedPage,
+                  surah: m.surah,
+                  ayah: m.ayah,
+                  juz: atlas.juzOf(m.surah, m.ayah),
+                  surahName:
+                    atlas.surah(m.surah)?.arabic ??
+                    (m.surahArabic || `سورة ${m.surah}`),
+                  ayahText: m.text,
+                  key: `${mappedPage}-${ayahKey}`,
+                });
+                if (hits.length >= 60) break;
+              }
+            }
+          } catch {
+            // Offline: keep local cached QVP results cleanly.
           }
         }
 
@@ -122,13 +170,13 @@ export default function SearchModal({
         setSearching(false);
       }
     },
-    [atlas, currentPage, engine, repository]
+    [atlas, cachedCount, currentPage, engine, repository]
   );
 
   useEffect(() => {
     const timer = setTimeout(() => {
       void runSearch(query);
-    }, 180);
+    }, 200);
     return () => clearTimeout(timer);
   }, [query, runSearch]);
 
@@ -158,7 +206,7 @@ export default function SearchModal({
           type="button"
           onClick={onClose}
           aria-label="رجوع"
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
         >
           <ArrowRight className="h-6 w-6" />
         </button>
@@ -169,15 +217,15 @@ export default function SearchModal({
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="ابحث في القرآن أو اكتب اسم سورة أو رقم صفحة..."
-            className="w-full border-b-2 border-[#176B45] bg-transparent py-2 pl-8 text-lg outline-none"
+            placeholder="ابحث في القرآن الكريم كاملاً أو باسم السورة أو الصفحة..."
+            className="w-full border-b-2 border-[#176B45] bg-transparent py-2 pl-9 text-lg outline-none"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery("")}
               aria-label="مسح"
-              className="absolute left-1 top-1/2 -translate-y-1/2 p-1 opacity-60 hover:opacity-100"
+              className="absolute left-1 top-1/2 -translate-y-1/2 p-1.5 opacity-60 hover:opacity-100"
             >
               <X className="h-4 w-4" />
             </button>
@@ -199,7 +247,7 @@ export default function SearchModal({
             <span className="text-base font-semibold">
               الانتقال إلى الصفحة {toArabicDigits(pageJump)}
             </span>
-            <span className={`text-sm ${muted}`}>
+            <span className={`text-sm tabular-nums ${muted}`}>
               {toArabicDigits(pageJump)}
             </span>
           </button>
@@ -224,7 +272,7 @@ export default function SearchModal({
                   <span className="text-base font-semibold">
                     {s.arabic}: {toArabicDigits(s.number)}
                   </span>
-                  <span className={`text-sm ${muted}`}>
+                  <span className={`text-sm tabular-nums ${muted}`}>
                     {toArabicDigits(s.page)}
                   </span>
                 </button>
@@ -241,7 +289,7 @@ export default function SearchModal({
             <div className="divide-y divide-black/5 dark:divide-white/5">
               {wordHits.map((hit) => (
                 <button
-                  key={`${hit.page}-${hit.wordKey}`}
+                  key={hit.key}
                   type="button"
                   onClick={() => {
                     onSelectPage(hit.page, {
@@ -256,7 +304,7 @@ export default function SearchModal({
                     <span className="text-base font-bold">
                       {hit.surahName}: {toArabicDigits(hit.ayah)}
                     </span>
-                    <span className={`text-xs ${muted}`}>
+                    <span className={`text-xs tabular-nums ${muted}`}>
                       {hit.juz
                         ? `الجزء ${toArabicDigits(hit.juz)} • ص ${toArabicDigits(hit.page)}`
                         : `ص ${toArabicDigits(hit.page)}`}
@@ -269,21 +317,26 @@ export default function SearchModal({
           </div>
         )}
 
+        {searching && (
+          <div className={`px-6 py-6 text-center text-xs ${muted}`}>
+            جاري البحث في آيات المصحف...
+          </div>
+        )}
+
         {!searching &&
           query.trim().length > 0 &&
           !isPageJump &&
           surahHits.length === 0 &&
           wordHits.length === 0 && (
             <div className={`px-6 py-12 text-center text-sm ${muted}`}>
-              لا توجد نتائج مطابقة في الصفحة الحالية والصفحات المحفوظة (
-              {toArabicDigits(cachedCount)} / ٦٠٤). يمكنك تحميل المصحف كاملاً من الإعدادات للبحث الشامل.
+              لا توجد نتائج مطابقة لهذا البحث.
             </div>
           )}
 
         {query.trim().length === 0 && (
           <div className={`px-6 py-10 text-center text-xs ${muted}`}>
-            نطاق البحث النصي يشمل الصفحة الحالية والصفحات المحفوظة محلياً (
-            {toArabicDigits(cachedCount)} / ٦٠٤ صفحة)
+            بحث شامل في جميع صفحات المصحف (٦٠٤ صفحة) • محفوظ محلياً دون اتصال:{" "}
+            {toArabicDigits(cachedCount)} / ٦٠٤
           </div>
         )}
       </div>
