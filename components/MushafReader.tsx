@@ -22,6 +22,8 @@ import {
   RefreshCw,
   Search,
   Settings,
+  SkipBack,
+  SkipForward,
   SlidersHorizontal,
   Undo2,
 } from "lucide-react";
@@ -76,6 +78,7 @@ import {
   formatRelativeReview,
   getDueHifzReviews,
 } from "@/src/utils/hifz";
+import { getUiStrings } from "@/src/utils/i18n";
 import { localDateKey, sendReadingNotification } from "@/src/utils/reminders";
 import {
   EASE_ARCHIVAL,
@@ -185,9 +188,12 @@ export default function MushafReader() {
   const [hiddenWordCount, setHiddenWordCount] = useState(0);
   const [rangeLoop, setRangeLoop] = useState<AyahRangeLoopConfig>({
     enabled: false,
+    mode: "page",
     startIndex: 0,
     endIndex: 0,
   });
+  const [shadowCountdown, setShadowCountdown] = useState<number | null>(null);
+  const [autoTurnProgress, setAutoTurnProgress] = useState(0);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [selectedAyah, setSelectedAyah] = useState<SelectedAyah | null>(null);
   const [selectedWord, setSelectedWord] = useState<SelectedWord | null>(null);
@@ -238,6 +244,11 @@ export default function MushafReader() {
   memorizationActiveRef.current = memorizationActive;
   const rangeLoopRef = useRef(rangeLoop);
   rangeLoopRef.current = rangeLoop;
+  const audioShadowGapRef = useRef(state.audioShadowGapSeconds);
+  audioShadowGapRef.current = state.audioShadowGapSeconds;
+  const shadowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shadowIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const t = useMemo(() => getUiStrings(state.locale), [state.locale]);
 
   const isDark =
     state.theme === "dark" || (state.theme === "system" && systemDark);
@@ -796,12 +807,18 @@ export default function MushafReader() {
     drawFrame();
   }, [drawFrame, isDark, memorizationActive]);
 
-  // Reset range loop selection when switching pages.
+  // Reset page-local range loop selection when switching pages; preserve active cross-page loops.
   useEffect(() => {
-    setRangeLoop({
-      enabled: false,
-      startIndex: 0,
-      endIndex: Math.max(0, pageAyahKeys.length - 1),
+    setRangeLoop((prev) => {
+      if (prev.mode === "cross" && prev.enabled) return prev;
+      return {
+        enabled: false,
+        mode: prev.mode,
+        startIndex: 0,
+        endIndex: Math.max(0, pageAyahKeys.length - 1),
+        startRef: prev.startRef,
+        endRef: prev.endRef,
+      };
     });
   }, [pageNumber, pageAyahKeys.length]);
 
@@ -873,8 +890,21 @@ export default function MushafReader() {
     }
   }, [isDark, layoutCompanionPage, spreadActive, state.thematicBreakdown]);
 
+  const clearShadowTimers = useCallback(() => {
+    if (shadowTimerRef.current) {
+      clearTimeout(shadowTimerRef.current);
+      shadowTimerRef.current = null;
+    }
+    if (shadowIntervalRef.current) {
+      clearInterval(shadowIntervalRef.current);
+      shadowIntervalRef.current = null;
+    }
+    setShadowCountdown(null);
+  }, []);
+
   const stopAudio = useCallback(() => {
     playRequestSeqRef.current += 1;
+    clearShadowTimers();
     if (audioBlobRevokeRef.current) {
       audioBlobRevokeRef.current();
       audioBlobRevokeRef.current = null;
@@ -892,7 +922,7 @@ export default function MushafReader() {
     setPlayingAyah(null);
     playLimitRef.current = { mode: "continuous" };
     clearAudioHighlight();
-  }, [clearAudioHighlight]);
+  }, [clearAudioHighlight, clearShadowTimers]);
 
   useEffect(() => {
     if (audioRef.current) {
@@ -1132,72 +1162,154 @@ export default function MushafReader() {
       audio.playbackRate = audioSpeedRef.current;
       audio.onplaying = () => setAudioBuffering(false);
       audio.onended = () => {
-        if (repeatRemainingRef.current === 0) {
-          playAyahQueue(queue, index, folder, true);
-          return;
-        }
-        if (repeatRemainingRef.current > 1) {
-          repeatRemainingRef.current -= 1;
-          playAyahQueue(queue, index, folder, true);
-          return;
-        }
-
-        const rl = rangeLoopRef.current;
-        if (rl.enabled && queue.length > 0) {
-          const safeStart = Math.max(
-            0,
-            Math.min(rl.startIndex, queue.length - 1)
-          );
-          const safeEnd = Math.max(
-            safeStart,
-            Math.min(rl.endIndex, queue.length - 1)
-          );
-          if (index >= safeStart && index < safeEnd) {
-            playAyahQueue(queue, index + 1, folder);
-          } else {
-            playAyahQueue(queue, safeStart, folder);
-          }
-          return;
-        }
-
-        const curLimit = playLimitRef.current;
-        if (curLimit.mode === "five") {
-          const left = (curLimit.remaining ?? 1) - 1;
-          if (left <= 0) {
-            stopAudio();
+        const proceed = () => {
+          if (repeatRemainingRef.current === 0) {
+            playAyahQueue(queue, index, folder, true);
             return;
           }
-          playLimitRef.current = { ...curLimit, remaining: left };
-        }
-
-        if (index + 1 < queue.length) {
-          playAyahQueue(queue, index + 1, folder);
-        } else if (
-          curLimit.mode === "page" ||
-          sleepModeRef.current === "page"
-        ) {
-          if (sleepModeRef.current === "page") {
-            setSleepMode("off");
-            showMessage("توقف التلاوة بنهاية الصفحة");
+          if (repeatRemainingRef.current > 1) {
+            repeatRemainingRef.current -= 1;
+            playAyahQueue(queue, index, folder, true);
+            return;
           }
-          stopAudio();
-        } else if (pageNumberRef.current < 604) {
-          void loadPage(pageNumberRef.current + 1, { keepAudio: true }).then(
-            (nextPage) => {
-              if (!nextPage) {
-                stopAudio();
-                return;
-              }
-              const nextKeys = nextPage.ayahKeys();
-              if (nextKeys.length > 0) {
-                playAyahQueue(nextKeys, 0, folder);
+
+          const rl = rangeLoopRef.current;
+          if (rl.enabled && rl.mode === "cross" && rl.startRef && rl.endRef) {
+            const atOrAfterEnd =
+              surah > rl.endRef.surah ||
+              (surah === rl.endRef.surah && ayah >= rl.endRef.ayah);
+            if (atOrAfterEnd) {
+              const startPage =
+                atlasRef.current?.pageOf(rl.startRef.surah, rl.startRef.ayah) ??
+                pageNumberRef.current;
+              const startS = rl.startRef.surah;
+              const startA = rl.startRef.ayah;
+              if (startPage === pageNumberRef.current) {
+                const startIdxOnPage = queue.findIndex(
+                  ([s, a]) => s === startS && a === startA
+                );
+                playAyahQueue(
+                  queue,
+                  startIdxOnPage >= 0 ? startIdxOnPage : 0,
+                  folder
+                );
               } else {
-                stopAudio();
+                void loadPage(startPage, { keepAudio: true }).then(
+                  (targetPage) => {
+                    if (!targetPage) {
+                      stopAudio();
+                      return;
+                    }
+                    const tKeys = targetPage.ayahKeys();
+                    const tIdx = tKeys.findIndex(
+                      ([s, a]) => s === startS && a === startA
+                    );
+                    if (tKeys.length > 0) {
+                      playAyahQueue(tKeys, tIdx >= 0 ? tIdx : 0, folder);
+                    } else {
+                      stopAudio();
+                    }
+                  }
+                );
               }
+              return;
             }
-          );
+          } else if (rl.enabled && rl.mode === "page" && queue.length > 0) {
+            const safeStart = Math.max(
+              0,
+              Math.min(rl.startIndex, queue.length - 1)
+            );
+            const safeEnd = Math.max(
+              safeStart,
+              Math.min(rl.endIndex, queue.length - 1)
+            );
+            if (index >= safeStart && index < safeEnd) {
+              playAyahQueue(queue, index + 1, folder);
+            } else {
+              playAyahQueue(queue, safeStart, folder);
+            }
+            return;
+          }
+
+          const curLimit = playLimitRef.current;
+          if (curLimit.mode === "five") {
+            const left = (curLimit.remaining ?? 1) - 1;
+            if (left <= 0) {
+              stopAudio();
+              return;
+            }
+            playLimitRef.current = { ...curLimit, remaining: left };
+          }
+
+          if (index + 1 < queue.length) {
+            playAyahQueue(queue, index + 1, folder);
+          } else if (
+            curLimit.mode === "page" ||
+            sleepModeRef.current === "page"
+          ) {
+            if (sleepModeRef.current === "page") {
+              setSleepMode("off");
+              showMessage("توقف التلاوة بنهاية الصفحة");
+            }
+            stopAudio();
+          } else if (pageNumberRef.current < 604) {
+            void loadPage(pageNumberRef.current + 1, { keepAudio: true }).then(
+              (nextPage) => {
+                if (!nextPage) {
+                  stopAudio();
+                  return;
+                }
+                const nextKeys = nextPage.ayahKeys();
+                if (nextKeys.length > 0) {
+                  playAyahQueue(nextKeys, 0, folder);
+                } else {
+                  stopAudio();
+                }
+              }
+            );
+          } else {
+            stopAudio();
+          }
+        };
+
+        const gapSetting = audioShadowGapRef.current;
+        const gapSec =
+          gapSetting === -1
+            ? Math.max(
+                2,
+                Math.min(
+                  18,
+                  Number.isFinite(audio.duration) && audio.duration > 0
+                    ? Math.round(audio.duration)
+                    : 4
+                )
+              )
+            : gapSetting;
+
+        if (gapSec > 0) {
+          clearShadowTimers();
+          setShadowCountdown(gapSec);
+          let left = gapSec;
+          shadowIntervalRef.current = setInterval(() => {
+            left -= 1;
+            if (left > 0) {
+              setShadowCountdown(left);
+            } else {
+              if (shadowIntervalRef.current) {
+                clearInterval(shadowIntervalRef.current);
+                shadowIntervalRef.current = null;
+              }
+              setShadowCountdown(null);
+            }
+          }, 1000);
+          shadowTimerRef.current = setTimeout(() => {
+            clearShadowTimers();
+            if (playRequestSeqRef.current === reqSeq) {
+              proceed();
+            }
+          }, gapSec * 1000);
         } else {
-          stopAudio();
+          proceed();
         }
       };
       audio.onerror = () => {
@@ -1226,7 +1338,7 @@ export default function MushafReader() {
         });
       });
     },
-    [highlightAyahOnPage, loadPage, showMessage, stopAudio]
+    [clearShadowTimers, highlightAyahOnPage, loadPage, showMessage, stopAudio]
   );
 
   const handleTogglePlay = useCallback(() => {
@@ -1244,6 +1356,82 @@ export default function MushafReader() {
     playLimitRef.current = { mode: "continuous" };
     playAyahQueue(keys, 0);
   }, [audioPlaying, playAyahQueue, showMessage, stopAudio]);
+
+  // Hands-free auto-turn page timer (pauses while audio, modals, or hifz mode are active)
+  useEffect(() => {
+    const durationSec = state.autoTurnSeconds;
+    if (
+      durationSec <= 0 ||
+      initializing ||
+      !!error ||
+      !!activeModal ||
+      audioPlaying ||
+      memorizationActive ||
+      pageNumber >= 604
+    ) {
+      setAutoTurnProgress(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const totalMs = durationSec * 1000;
+    const step = setInterval(() => {
+      const elapsed = Date.now() - startedAt;
+      const pct = Math.min(100, (elapsed / totalMs) * 100);
+      setAutoTurnProgress(pct);
+      if (elapsed >= totalMs) {
+        clearInterval(step);
+        setAutoTurnProgress(0);
+        const nextPage = Math.min(604, pageNumberRef.current + (spreadActive ? 2 : 1));
+        void loadPage(nextPage);
+      }
+    }, 250);
+    return () => clearInterval(step);
+  }, [
+    activeModal,
+    audioPlaying,
+    error,
+    initializing,
+    loadPage,
+    memorizationActive,
+    pageNumber,
+    spreadActive,
+    state.autoTurnSeconds,
+  ]);
+
+  const handleSkipPlayingAyah = useCallback(
+    (delta: -1 | 1) => {
+      const page = pageRef.current;
+      if (!page || !playingAyah) return;
+      const keys = page.ayahKeys();
+      if (keys.length === 0) return;
+      const idx = keys.findIndex(
+        ([s, a]) => s === playingAyah.surah && a === playingAyah.ayah
+      );
+      if (idx < 0) return;
+      const nextIdx = idx + delta;
+      if (nextIdx >= 0 && nextIdx < keys.length) {
+        playAyahQueue(keys, nextIdx);
+      } else if (delta === 1 && pageNumberRef.current < 604) {
+        void loadPage(pageNumberRef.current + 1, { keepAudio: true }).then(
+          (nextPage) => {
+            if (!nextPage) return;
+            const nextKeys = nextPage.ayahKeys();
+            if (nextKeys.length > 0) playAyahQueue(nextKeys, 0);
+          }
+        );
+      } else if (delta === -1 && pageNumberRef.current > 1) {
+        void loadPage(pageNumberRef.current - 1, { keepAudio: true }).then(
+          (prevPage) => {
+            if (!prevPage) return;
+            const prevKeys = prevPage.ayahKeys();
+            if (prevKeys.length > 0)
+              playAyahQueue(prevKeys, prevKeys.length - 1);
+          }
+        );
+      }
+    },
+    [loadPage, playAyahQueue, playingAyah]
+  );
 
   const handlePlayFromAyah = useCallback(
     (surah: number, ayah: number, mode: "continuous" | PlayUntilMode) => {
@@ -1989,6 +2177,37 @@ export default function MushafReader() {
       dir="rtl"
       className={`relative flex h-dvh w-full flex-col overflow-hidden select-none transition-colors duration-200 ${pageBg}`}
     >
+      {/* Non-destructive Reading Comfort overlay (warm sepia tint + page dimming) */}
+      {(state.readingWarmth > 0 || state.readingBrightness < 100) && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-15 transition-all duration-150"
+          style={{
+            backgroundColor:
+              state.readingWarmth > 0
+                ? `rgba(196, 138, 56, ${(state.readingWarmth / 100) * 0.42})`
+                : undefined,
+            boxShadow:
+              state.readingBrightness < 100
+                ? `inset 0 0 0 9999px rgba(0, 0, 0, ${(100 - state.readingBrightness) / 100 * 0.72})`
+                : undefined,
+          }}
+        />
+      )}
+
+      {/* Subtle hands-free auto-turn progress hairline */}
+      {autoTurnProgress > 0 && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 top-0 z-30 h-[2.5px] bg-transparent"
+        >
+          <div
+            className="h-full bg-[#176B45]/75 transition-[width] duration-200 ease-linear"
+            style={{ width: `${autoTurnProgress}%` }}
+          />
+        </div>
+      )}
+
       {/* Subtle Mushaf Running Header showing Juz + ALL Surah names on the page(s) when reading */}
       {!initializing && !error && !controlsVisible && (
         spreadActive && companionPageNumber ? (
@@ -2256,8 +2475,8 @@ export default function MushafReader() {
                 </button>
                 <button
                   type="button"
-                  title="اليوم"
-                  aria-label="اليوم"
+                  title={t.today}
+                  aria-label={t.today}
                   onClick={() => setActiveModal({ type: "today" })}
                   className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10"
                 >
@@ -2265,8 +2484,8 @@ export default function MushafReader() {
                 </button>
                 <button
                   type="button"
-                  title="بحث"
-                  aria-label="بحث"
+                  title={t.search}
+                  aria-label={t.search}
                   onClick={() => setActiveModal({ type: "search" })}
                   className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10"
                 >
@@ -2274,9 +2493,9 @@ export default function MushafReader() {
                 </button>
                 <button
                   type="button"
-                  title="وضع اختبار الحفظ"
+                  title={t.hifzMode}
                   aria-label={
-                    memorizationActive ? "إيقاف وضع الحفظ" : "وضع اختبار الحفظ"
+                    memorizationActive ? "إيقاف وضع الحفظ" : t.hifzMode
                   }
                   onClick={() => {
                     clearSelection();
@@ -2347,8 +2566,8 @@ export default function MushafReader() {
 
               <button
                 type="button"
-                title="الفهرس"
-                aria-label="الفهرس"
+                title={t.indexDrawer}
+                aria-label={t.indexDrawer}
                 onClick={() =>
                   setActiveModal({ type: "drawer", tab: "surahs" })
                 }
@@ -2369,18 +2588,28 @@ export default function MushafReader() {
               <AnimatePresence>
                 {audioControlsOpen && (
                   <AudioControlsPopover
+                    atlas={atlasRef.current}
                     repeatCount={state.audioRepeatCount}
+                    shadowGapSeconds={state.audioShadowGapSeconds}
+                    shadowCountdown={shadowCountdown}
                     speed={state.audioSpeed}
                     sleepMode={sleepMode}
                     sleepSecondsLeft={sleepSecondsLeft}
                     pageAyahKeys={pageAyahKeys}
                     rangeLoop={rangeLoop}
+                    locale={state.locale}
                     isDark={isDark}
                     oledBlack={oledActive}
                     onChangeRepeat={(count) =>
                       setState((prev) => ({
                         ...prev,
                         audioRepeatCount: count,
+                      }))
+                    }
+                    onChangeShadowGap={(gap) =>
+                      setState((prev) => ({
+                        ...prev,
+                        audioShadowGapSeconds: gap,
                       }))
                     }
                     onChangeSpeed={(speed) =>
@@ -2395,18 +2624,55 @@ export default function MushafReader() {
                       }
                     }}
                     onChangeRangeLoop={(next) => setRangeLoop(next)}
-                    onPlayRangeLoop={() => {
+                    onPlayRangeLoop={(override) => {
+                      const next = override ?? rangeLoop;
+                      if (next.mode === "cross" && next.startRef && next.endRef) {
+                        const nextLoop: AyahRangeLoopConfig = {
+                          ...next,
+                          enabled: true,
+                          mode: "cross",
+                        };
+                        rangeLoopRef.current = nextLoop;
+                        setRangeLoop(nextLoop);
+                        playLimitRef.current = { mode: "continuous" };
+                        setAudioControlsOpen(false);
+                        const startS = next.startRef.surah;
+                        const startA = next.startRef.ayah;
+                        const targetPage =
+                          atlasRef.current?.pageOf(startS, startA) ?? pageNumber;
+                        if (targetPage === pageNumber && pageAyahKeys.length > 0) {
+                          const idx = pageAyahKeys.findIndex(
+                            ([s, a]) => s === startS && a === startA
+                          );
+                          playAyahQueue(pageAyahKeys, idx >= 0 ? idx : 0);
+                        } else {
+                          void loadPage(targetPage, { keepAudio: true }).then(
+                            (pg) => {
+                              if (!pg) return;
+                              const keys = pg.ayahKeys();
+                              const idx = keys.findIndex(
+                                ([s, a]) => s === startS && a === startA
+                              );
+                              if (keys.length > 0) {
+                                playAyahQueue(keys, idx >= 0 ? idx : 0);
+                              }
+                            }
+                          );
+                        }
+                        return;
+                      }
                       if (pageAyahKeys.length === 0) return;
                       const safeStart = Math.max(
                         0,
-                        Math.min(rangeLoop.startIndex, pageAyahKeys.length - 1)
+                        Math.min(next.startIndex, pageAyahKeys.length - 1)
                       );
                       const safeEnd = Math.max(
                         safeStart,
-                        Math.min(rangeLoop.endIndex, pageAyahKeys.length - 1)
+                        Math.min(next.endIndex, pageAyahKeys.length - 1)
                       );
                       const nextLoop: AyahRangeLoopConfig = {
                         enabled: true,
+                        mode: "page",
                         startIndex: safeStart,
                         endIndex: safeEnd,
                       };
@@ -2474,6 +2740,46 @@ export default function MushafReader() {
                     )}
                   </AnimatePresence>
                 </motion.button>
+
+                <AnimatePresence initial={false}>
+                  {audioPlaying && playingAyah && (
+                    <motion.div
+                      initial={{ opacity: 0, width: 0 }}
+                      animate={{ opacity: 1, width: "auto" }}
+                      exit={{ opacity: 0, width: 0 }}
+                      transition={{ duration: 0.18, ease: EASE_ARCHIVAL }}
+                      className="flex items-center overflow-hidden"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSkipPlayingAyah(-1)}
+                        aria-label="الآية السابقة"
+                        title="الآية السابقة"
+                        className={`flex h-8 w-8 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
+                      >
+                        <SkipForward className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSkipPlayingAyah(1)}
+                        aria-label="الآية التالية"
+                        title="الآية التالية"
+                        className={`flex h-8 w-8 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
+                      >
+                        <SkipBack className="h-4 w-4" />
+                      </button>
+                      {shadowCountdown !== null && shadowCountdown > 0 && (
+                        <span
+                          className={`mx-1 rounded-md bg-[#176B45]/15 px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${accent}`}
+                        >
+                          {state.locale === "en"
+                            ? `Repeat ${shadowCountdown}s`
+                            : `ردّد ${toArabicDigits(shadowCountdown)}ث`}
+                        </span>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
 
                 <button
                   type="button"
@@ -2843,6 +3149,7 @@ export default function MushafReader() {
             history={state.history}
             khatmah={state.khatmah}
             hifzReviews={state.hifzReviews}
+            locale={state.locale}
             isDark={isDark}
             oledBlack={oledActive}
             onSelectPage={(p, ayah) =>
@@ -2898,6 +3205,12 @@ export default function MushafReader() {
               setState((prev) => ({
                 ...prev,
                 khatmah: { ...prev.khatmah, targetDays: days, active: true },
+              }))
+            }
+            onRemoveHifzReview={(pg) =>
+              setState((prev) => ({
+                ...prev,
+                hifzReviews: prev.hifzReviews.filter((r) => r.page !== pg),
               }))
             }
             onResetKhatmah={() =>
@@ -3032,6 +3345,20 @@ export default function MushafReader() {
               })
             }
             onNavigateAyah={(delta) => void handleNavigateTafsirAyah(delta)}
+            onOpenShareCard={() => {
+              const target = activeModal;
+              const p =
+                atlasRef.current?.pageOf(target.surah, target.ayah) ??
+                pageNumber;
+              openShareModal({
+                surah: target.surah,
+                ayah: target.ayah,
+                page: p,
+                surahName: target.surahName,
+                text: target.text,
+                qvpPage: p === pageNumber ? pageRef.current : null,
+              });
+            }}
             onNotify={showMessage}
             onClose={() => setActiveModal(null)}
           />
@@ -3039,6 +3366,7 @@ export default function MushafReader() {
 
         {activeModal?.type === "share" && (
           <ShareAyahModal
+            surahNumber={activeModal.surah}
             surahName={activeModal.surahName}
             ayahNumber={activeModal.ayah}
             pageNumber={activeModal.page}
@@ -3046,6 +3374,9 @@ export default function MushafReader() {
             textWithoutDiacritics={activeModal.textWithoutDiacritics}
             includeDiacritics={state.shareIncludeDiacritics}
             cardTheme={state.shareCardTheme}
+            cardRatio={state.shareCardRatio}
+            includeTranslation={state.shareIncludeTranslation}
+            locale={state.locale}
             isDark={isDark}
             oledBlack={oledActive}
             onToggleDiacritics={(include) =>
@@ -3053,6 +3384,12 @@ export default function MushafReader() {
             }
             onChangeCardTheme={(theme) =>
               setState((prev) => ({ ...prev, shareCardTheme: theme }))
+            }
+            onChangeCardRatio={(shareCardRatio) =>
+              setState((prev) => ({ ...prev, shareCardRatio }))
+            }
+            onToggleTranslation={(shareIncludeTranslation) =>
+              setState((prev) => ({ ...prev, shareIncludeTranslation }))
             }
             onNotify={showMessage}
             onClose={() => setActiveModal(null)}
@@ -3078,6 +3415,18 @@ export default function MushafReader() {
             }
             onChangeOrnamentStyle={(ornamentStyle) =>
               setState((prev) => ({ ...prev, ornamentStyle }))
+            }
+            onChangeLocale={(locale) =>
+              setState((prev) => ({ ...prev, locale }))
+            }
+            onChangeBrightness={(readingBrightness) =>
+              setState((prev) => ({ ...prev, readingBrightness }))
+            }
+            onChangeWarmth={(readingWarmth) =>
+              setState((prev) => ({ ...prev, readingWarmth }))
+            }
+            onChangeAutoTurn={(autoTurnSeconds) =>
+              setState((prev) => ({ ...prev, autoTurnSeconds }))
             }
             onToggleReminder={() =>
               setState((prev) => ({

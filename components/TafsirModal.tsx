@@ -10,7 +10,15 @@ import {
   SPRING_SHEET,
   SPRING_TAB,
 } from "@/src/utils/motion";
-import { ArrowLeft, ArrowRight, Check, Share2, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Copy,
+  Image as ImageIcon,
+  Share2,
+  X,
+} from "lucide-react";
 import type { TajweedLookupResponse } from "@/app/api/tajweed/route";
 import {
   TAFSIR_SOURCES,
@@ -44,6 +52,7 @@ interface TafsirModalProps {
   onToggleTafsirSource: (id: string) => void;
   onToggleTranslationSource: (id: string) => void;
   onNavigateAyah: (delta: -1 | 1) => void;
+  onOpenShareCard?: () => void;
   onNotify: (msg: string) => void;
   onClose: () => void;
 }
@@ -60,6 +69,7 @@ export default function TafsirModal({
   onToggleTafsirSource,
   onToggleTranslationSource,
   onNavigateAyah,
+  onOpenShareCard,
   onNotify,
   onClose,
 }: TafsirModalProps) {
@@ -553,18 +563,37 @@ export default function TafsirModal({
                       <h3 className={`text-sm font-medium ${muted}`} dir="auto">
                         {heading}
                       </h3>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void shareText(
-                            `«${ayahText}»\n[${surahName}: ${toArabicDigits(ayah)}]\n\n${heading}:\n${src.text}`
-                          )
-                        }
-                        aria-label="مشاركة"
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
-                      >
-                        <Share2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard
+                              ?.writeText(
+                                `«${ayahText}»\n[${surahName}: ${toArabicDigits(ayah)}]\n\n${heading}:\n${src.text}`
+                              )
+                              .then(() => onNotify("تم نسخ النص"))
+                              .catch(() => onNotify("تعذر النسخ إلى الحافظة"));
+                          }}
+                          aria-label="نسخ"
+                          title="نسخ"
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
+                        >
+                          <Copy className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void shareText(
+                              `«${ayahText}»\n[${surahName}: ${toArabicDigits(ayah)}]\n\n${heading}:\n${src.text}`
+                            )
+                          }
+                          aria-label="مشاركة"
+                          title="مشاركة"
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
+                        >
+                          <Share2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                     <div className={`rounded-2xl p-4 shadow-xs ${cardBg}`}>
                       <p
@@ -596,9 +625,22 @@ export default function TafsirModal({
             <ArrowRight className="h-5 w-5" />
           </button>
 
-          <span className="text-base font-semibold">
-            {surahName}: {toArabicDigits(ayah)}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-base font-semibold">
+              {surahName}: {toArabicDigits(ayah)}
+            </span>
+            {onOpenShareCard && (
+              <button
+                type="button"
+                onClick={onOpenShareCard}
+                title="تصميم بطاقة الآية"
+                aria-label="تصميم بطاقة الآية"
+                className={`flex h-8 w-8 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
+              >
+                <ImageIcon className="h-4 w-4" />
+              </button>
+            )}
+          </div>
 
           <button
             type="button"

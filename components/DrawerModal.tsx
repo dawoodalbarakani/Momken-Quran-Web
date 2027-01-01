@@ -1,18 +1,22 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   Bookmark,
+  BookOpen,
   CheckCircle2,
   Clock,
   FileText,
   Flame,
   List,
+  Search,
   Star,
   Trash2,
   Trophy,
+  X,
 } from "lucide-react";
+import StudyTabPanel from "@/components/StudyTabPanel";
 import type { QvpAtlas, QvpDivisionInfo, QvpSurahInfo } from "@/src/qvp/types";
 import type {
   AyahNote,
@@ -24,11 +28,24 @@ import type {
 } from "@/src/storage/reader-store";
 import { juzLabel, toArabicDigits } from "@/src/utils/arabic";
 import { formatRelativeReview, getDueHifzReviews } from "@/src/utils/hifz";
+import { getUiStrings, type AppLocale } from "@/src/utils/i18n";
 import { FADE_BACKDROP, SPRING_SHEET, SPRING_TAB } from "@/src/utils/motion";
 import { localDateKey } from "@/src/utils/reminders";
 
+function normalizeArabicFilter(input: string): string {
+  return input
+    .trim()
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[إأآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+}
+
 export type DrawerTab =
   | "surahs"
+  | "study"
   | "khatmah"
   | "bookmarks"
   | "favorites"
@@ -46,12 +63,14 @@ interface DrawerModalProps {
   history: HistoryEntry[];
   khatmah: KhatmahState;
   hifzReviews: HifzReviewEntry[];
+  locale?: AppLocale;
   isDark: boolean;
   oledBlack: boolean;
   onSelectPage: (page: number, ayah?: { surah: number; ayah: number }) => void;
   onRemoveBookmark: (id: string) => void;
   onRemoveFavorite: (id: string) => void;
   onRemoveNote: (id: string) => void;
+  onRemoveHifzReview?: (page: number) => void;
   onToggleCurrentPageKhatmah: () => void;
   onUpdateKhatmahDays: (days: number) => void;
   onResetKhatmah: () => void;
@@ -77,19 +96,24 @@ export default function DrawerModal({
   history,
   khatmah,
   hifzReviews,
+  locale = "ar",
   isDark,
   oledBlack,
   onSelectPage,
   onRemoveBookmark,
   onRemoveFavorite,
   onRemoveNote,
+  onRemoveHifzReview,
   onToggleCurrentPageKhatmah,
   onUpdateKhatmahDays,
   onResetKhatmah,
   onClose,
 }: DrawerModalProps) {
+  const t = getUiStrings(locale);
   const [tab, setTab] = useState<DrawerTab>(initialTab);
   const [indexMode, setIndexMode] = useState<"surahs" | "quarters">("surahs");
+  const [indexQuery, setIndexQuery] = useState("");
+  const [confirmResetKhatmah, setConfirmResetKhatmah] = useState(false);
 
   const surahsByJuz = useMemo(() => {
     if (!atlas) return [];
@@ -127,6 +151,60 @@ export default function DrawerModal({
       group.items.push({ quarterNumber: q, info, surahName });
     }
     return groups;
+  }, [atlas]);
+
+  const normalizedQuery = useMemo(
+    () => normalizeArabicFilter(indexQuery),
+    [indexQuery]
+  );
+
+  const filteredSurahsByJuz = useMemo(() => {
+    if (!normalizedQuery) return surahsByJuz;
+    return surahsByJuz
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((s) => {
+          const nameNorm = normalizeArabicFilter(s.arabic);
+          const engNorm = s.english.toLowerCase();
+          return (
+            nameNorm.includes(normalizedQuery) ||
+            engNorm.includes(normalizedQuery) ||
+            String(s.number) === normalizedQuery ||
+            String(s.page) === normalizedQuery ||
+            String(group.juz) === normalizedQuery
+          );
+        }),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [normalizedQuery, surahsByJuz]);
+
+  const filteredQuartersByJuz = useMemo(() => {
+    if (!normalizedQuery) return quartersByJuz;
+    return quartersByJuz
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => {
+          const nameNorm = normalizeArabicFilter(item.surahName);
+          return (
+            nameNorm.includes(normalizedQuery) ||
+            String(item.quarterNumber) === normalizedQuery ||
+            String(group.juz) === normalizedQuery ||
+            String(item.info.page) === normalizedQuery
+          );
+        }),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [normalizedQuery, quartersByJuz]);
+
+  const juzJumpList = useMemo(() => {
+    if (!atlas) return [];
+    const list: Array<{ juz: number; page: number }> = [];
+    for (let j = 1; j <= 30; j++) {
+      const q = (j - 1) * 8 + 1;
+      const info = atlas.rubuAlHizb(q);
+      if (info) list.push({ juz: j, page: info.page });
+    }
+    return list;
   }, [atlas]);
 
   const khatmahStats = useMemo(() => {
@@ -266,55 +344,118 @@ export default function DrawerModal({
 
               <h2 className="mb-3 text-2xl font-bold">الفهرس</h2>
 
-              {indexMode === "surahs" ? (
-                <div className="flex flex-col gap-3">
-                  {surahsByJuz.map((group) => (
-                    <div key={group.juz} className="flex flex-col">
-                      <div className={`py-1.5 text-sm font-medium ${muted}`}>
-                        {juzLabel(group.juz)}
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        {group.items.map((s) => {
-                          const isCurrent = currentSurahNumber === s.number;
-                          return (
-                            <button
-                              key={s.number}
-                              type="button"
-                              onClick={() => {
-                                onSelectPage(s.page);
-                                onClose();
-                              }}
-                              className="flex items-center gap-3.5 rounded-xl px-1 py-2.5 text-right transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
-                            >
-                              <span
-                                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                                  isCurrent
-                                    ? `${accentBg} text-white`
-                                    : badgeMuted
-                                }`}
-                              >
-                                {toArabicDigits(s.number)}
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <div className="text-lg font-semibold leading-snug">
-                                  {s.arabic}
-                                </div>
-                                <div className={`text-xs ${muted}`}>
-                                  الصفحة {toArabicDigits(s.page)} - آياتها{" "}
-                                  {toArabicDigits(s.ayahCount)} -{" "}
-                                  {revelationLabel(s.place)}
-                                </div>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+              {/* Instant Filter Input */}
+              <div className="relative mb-3">
+                <Search
+                  className={`pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 ${muted}`}
+                />
+                <input
+                  type="text"
+                  value={indexQuery}
+                  onChange={(e) => setIndexQuery(e.target.value)}
+                  placeholder={
+                    indexMode === "surahs"
+                      ? "تصفية باسم السورة أو رقمها أو الصفحة..."
+                      : "تصفية باسم السورة أو رقم الربع أو الجزء..."
+                  }
+                  aria-label="تصفية الفهرس"
+                  className={`w-full rounded-xl border border-black/10 py-2 pl-9 pr-9 text-sm outline-none transition-colors focus:border-[#176B45] dark:border-white/10 ${cardBg}`}
+                />
+                {indexQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setIndexQuery("")}
+                    aria-label="مسح التصفية"
+                    className={`absolute left-2 top-1/2 -translate-y-1/2 rounded-full p-1 hover:bg-black/5 dark:hover:bg-white/10 ${muted}`}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Quick Juz 1-30 Jump Strip */}
+              {!normalizedQuery && juzJumpList.length > 0 && (
+                <div className="mb-3 flex gap-1.5 overflow-x-auto pb-1">
+                  {juzJumpList.map((j) => (
+                    <button
+                      key={j.juz}
+                      type="button"
+                      onClick={() => {
+                        onSelectPage(j.page);
+                        onClose();
+                      }}
+                      title={`الانتقال إلى الجزء ${toArabicDigits(j.juz)} (ص ${toArabicDigits(j.page)})`}
+                      className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold tabular-nums transition-colors ${
+                        isDark
+                          ? "bg-white/8 text-[#ECE7DC] hover:bg-[#176B45] hover:text-white"
+                          : "bg-black/5 text-[#24201B] hover:bg-[#176B45] hover:text-white"
+                      }`}
+                    >
+                      ج {toArabicDigits(j.juz)}
+                    </button>
                   ))}
                 </div>
+              )}
+
+              {indexMode === "surahs" ? (
+                filteredSurahsByJuz.length === 0 ? (
+                  <p className={`py-10 text-center text-sm ${muted}`}>
+                    لا توجد سور مطابقة للتصفية الحالية.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    {filteredSurahsByJuz.map((group) => (
+                      <div key={group.juz} className="flex flex-col">
+                        <div className={`py-1.5 text-sm font-medium ${muted}`}>
+                          {juzLabel(group.juz)}
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          {group.items.map((s) => {
+                            const isCurrent = currentSurahNumber === s.number;
+                            return (
+                              <button
+                                key={s.number}
+                                type="button"
+                                onClick={() => {
+                                  onSelectPage(s.page);
+                                  onClose();
+                                }}
+                                className="flex items-center gap-3.5 rounded-xl px-1 py-2.5 text-right transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.04]"
+                              >
+                                <span
+                                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                                    isCurrent
+                                      ? `${accentBg} text-white`
+                                      : badgeMuted
+                                  }`}
+                                >
+                                  {toArabicDigits(s.number)}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-lg font-semibold leading-snug">
+                                    {s.arabic}
+                                  </div>
+                                  <div className={`text-xs ${muted}`}>
+                                    الصفحة {toArabicDigits(s.page)} - آياتها{" "}
+                                    {toArabicDigits(s.ayahCount)} -{" "}
+                                    {revelationLabel(s.place)}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )
+              ) : filteredQuartersByJuz.length === 0 ? (
+                <p className={`py-10 text-center text-sm ${muted}`}>
+                  لا توجد أرباع مطابقة للتصفية الحالية.
+                </p>
               ) : (
                 <div className="flex flex-col gap-3">
-                  {quartersByJuz.map((group) => (
+                  {filteredQuartersByJuz.map((group) => (
                     <div key={group.juz} className="flex flex-col">
                       <div className={`py-1.5 text-sm font-medium ${muted}`}>
                         {juzLabel(group.juz)}
@@ -519,33 +660,47 @@ export default function DrawerModal({
                       .map((r) => {
                         const isDue = r.nextReviewAt <= Date.now();
                         return (
-                          <button
+                          <div
                             key={r.page}
-                            type="button"
-                            onClick={() => {
-                              onSelectPage(r.page);
-                              onClose();
-                            }}
-                            className="flex min-h-[40px] items-center justify-between py-2 text-right text-xs hover:opacity-80"
+                            className="flex min-h-[40px] items-center justify-between gap-2 py-2"
                           >
-                            <div>
-                              <span className="font-semibold">
-                                سورة {r.surahName}
-                              </span>
-                              <span className={`mr-1.5 tabular-nums ${muted}`}>
-                                ص {toArabicDigits(r.page)}
-                              </span>
-                            </div>
-                            <span
-                              className={`text-[11px] font-medium ${
-                                isDue
-                                  ? "text-amber-600 dark:text-amber-400"
-                                  : muted
-                              }`}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectPage(r.page);
+                                onClose();
+                              }}
+                              className="flex flex-1 items-center justify-between text-right text-xs hover:opacity-80"
                             >
-                              {formatRelativeReview(r.nextReviewAt)}
-                            </span>
-                          </button>
+                              <div>
+                                <span className="font-semibold">
+                                  سورة {r.surahName}
+                                </span>
+                                <span className={`mr-1.5 tabular-nums ${muted}`}>
+                                  ص {toArabicDigits(r.page)}
+                                </span>
+                              </div>
+                              <span
+                                className={`text-[11px] font-medium ${
+                                  isDue
+                                    ? "text-amber-600 dark:text-amber-400"
+                                    : muted
+                                }`}
+                              >
+                                {formatRelativeReview(r.nextReviewAt)}
+                              </span>
+                            </button>
+                            {onRemoveHifzReview && (
+                              <button
+                                type="button"
+                                onClick={() => onRemoveHifzReview(r.page)}
+                                aria-label="إزالة من جدول المراجعة"
+                                className="rounded-lg p-1.5 opacity-55 hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/10"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
                         );
                       })}
                   </div>
@@ -581,13 +736,52 @@ export default function DrawerModal({
               )}
 
               {khatmahDone > 0 && (
-                <button
-                  type="button"
-                  onClick={onResetKhatmah}
-                  className="text-xs font-medium text-red-600 hover:underline"
-                >
-                  بدء ختمة جديدة
-                </button>
+                <AnimatePresence mode="wait">
+                  {confirmResetKhatmah ? (
+                    <motion.div
+                      key="confirm-reset"
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 4 }}
+                      className="flex items-center justify-between rounded-xl border border-red-500/25 bg-red-500/8 px-3.5 py-2.5 text-xs"
+                    >
+                      <span className="font-medium text-red-700 dark:text-red-300">
+                        تصفير تقدم الختمة الحالية؟
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResetKhatmah(false)}
+                          className="rounded-lg px-2.5 py-1 font-medium hover:bg-black/5 dark:hover:bg-white/10"
+                        >
+                          إلغاء
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onResetKhatmah();
+                            setConfirmResetKhatmah(false);
+                          }}
+                          className="rounded-lg bg-red-600 px-2.5 py-1 font-semibold text-white"
+                        >
+                          تأكيد
+                        </button>
+                      </div>
+                    </motion.div>
+                  ) : (
+                    <motion.button
+                      key="reset-btn"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      type="button"
+                      onClick={() => setConfirmResetKhatmah(true)}
+                      className="text-xs font-medium text-red-600 hover:underline"
+                    >
+                      بدء ختمة جديدة
+                    </motion.button>
+                  )}
+                </AnimatePresence>
               )}
             </div>
           )}
@@ -766,17 +960,34 @@ export default function DrawerModal({
               )}
             </div>
           )}
+          {tab === "study" && (
+            <StudyTabPanel
+              atlas={atlas}
+              locale={locale}
+              isDark={isDark}
+              oledBlack={oledBlack}
+              onSelectAyah={(page, ayah) => {
+                onSelectPage(page, ayah);
+                onClose();
+              }}
+              onSelectPage={(page) => {
+                onSelectPage(page);
+                onClose();
+              }}
+            />
+          )}
         </div>
 
-        {/* Bottom 5-Tab Bar */}
-        <nav className="grid shrink-0 grid-cols-5 border-t border-black/10 px-1 py-2 dark:border-white/10">
+        {/* Bottom 6-Tab Bar */}
+        <nav className="grid shrink-0 grid-cols-6 border-t border-black/10 px-1 py-2 dark:border-white/10">
           {(
             [
-              { id: "surahs", label: "السور", Icon: List },
-              { id: "khatmah", label: "الختمة", Icon: CheckCircle2 },
-              { id: "bookmarks", label: "الفواصل", Icon: Bookmark },
-              { id: "favorites", label: "مميزة بنجمة", Icon: Star },
-              { id: "notes", label: "الملاحظات", Icon: FileText },
+              { id: "surahs", label: t.tabSurahs, Icon: List },
+              { id: "study", label: t.tabStudy, Icon: BookOpen },
+              { id: "khatmah", label: t.tabKhatmah, Icon: CheckCircle2 },
+              { id: "bookmarks", label: t.tabBookmarks, Icon: Bookmark },
+              { id: "favorites", label: t.tabFavorites, Icon: Star },
+              { id: "notes", label: t.tabNotes, Icon: FileText },
             ] as const
           ).map(({ id, label, Icon }) => {
             const active = tab === id;
@@ -786,7 +997,7 @@ export default function DrawerModal({
                 key={id}
                 type="button"
                 onClick={() => setTab(id)}
-                className={`relative flex flex-col items-center gap-1 rounded-xl py-1.5 text-[10px] font-medium transition-colors ${
+                className={`relative flex flex-col items-center gap-1 rounded-xl px-0.5 py-1.5 text-[10px] font-medium transition-colors ${
                   active ? accent : muted
                 }`}
               >
@@ -794,13 +1005,13 @@ export default function DrawerModal({
                   <motion.span
                     layoutId="drawer-bottom-tab"
                     transition={SPRING_TAB}
-                    className={`absolute inset-x-3 top-0 h-0.5 rounded-full ${accentBg}`}
+                    className={`absolute inset-x-2 top-0 h-0.5 rounded-full ${accentBg}`}
                   />
                 )}
                 <Icon
-                  className={`h-5 w-5 transition-transform ${active ? "stroke-[2.2] scale-105" : ""}`}
+                  className={`h-4 w-4 transition-transform sm:h-5 sm:w-5 ${active ? "stroke-[2.2] scale-105" : ""}`}
                 />
-                <span className="truncate">{label}</span>
+                <span className="max-w-full truncate">{label}</span>
               </motion.button>
             );
           })}

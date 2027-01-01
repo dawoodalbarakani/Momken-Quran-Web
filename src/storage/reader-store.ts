@@ -1,7 +1,10 @@
 export type ThemePreference = "system" | "light" | "dark";
 export type AudioRepeatCount = 1 | 3 | 5 | 10 | 0; // 0 = infinite loop on ayah
 export type AudioSpeedOption = 0.75 | 1 | 1.25 | 1.5 | 2;
+export type AudioShadowGapOption = 0 | 2 | 4 | 6 | -1; // -1 = auto (1x ayah duration)
+export type AutoTurnSecondsOption = 0 | 30 | 60 | 90 | 120;
 export type ShareCardTheme = "parchment" | "forest" | "night";
+export type ShareCardRatio = "4:5" | "1:1" | "9:16";
 export type MemorizationMaskStyle = "block" | "hide" | "blur";
 export type OrnamentStyle =
   | "classic"
@@ -265,6 +268,13 @@ export interface ReaderPersistedState {
   enabledTranslations: string[];
   shareIncludeDiacritics: boolean;
   shareCardTheme: ShareCardTheme;
+  shareCardRatio: ShareCardRatio;
+  shareIncludeTranslation: boolean;
+  locale: "ar" | "en";
+  readingBrightness: number; // 50..100
+  readingWarmth: number; // 0..60
+  autoTurnSeconds: AutoTurnSecondsOption;
+  audioShadowGapSeconds: AudioShadowGapOption;
 }
 
 const STORAGE_KEY = "momken_quran_reader_state_v2";
@@ -302,6 +312,13 @@ export const DEFAULT_STATE: ReaderPersistedState = {
   enabledTranslations: ["en_sahih", "fr_hamidullah"],
   shareIncludeDiacritics: true,
   shareCardTheme: "parchment",
+  shareCardRatio: "4:5",
+  shareIncludeTranslation: false,
+  locale: "ar",
+  readingBrightness: 100,
+  readingWarmth: 0,
+  autoTurnSeconds: 0,
+  audioShadowGapSeconds: 0,
 };
 
 export function loadReaderState(): ReaderPersistedState {
@@ -525,6 +542,38 @@ export function loadReaderState(): ReaderPersistedState {
           ? parsed.shareIncludeDiacritics
           : true,
       shareCardTheme,
+      shareCardRatio:
+        parsed.shareCardRatio === "1:1" ||
+        parsed.shareCardRatio === "9:16" ||
+        parsed.shareCardRatio === "4:5"
+          ? parsed.shareCardRatio
+          : "4:5",
+      shareIncludeTranslation: !!parsed.shareIncludeTranslation,
+      locale: parsed.locale === "en" ? "en" : "ar",
+      readingBrightness:
+        typeof parsed.readingBrightness === "number" &&
+        Number.isFinite(parsed.readingBrightness)
+          ? Math.max(50, Math.min(100, Math.round(parsed.readingBrightness)))
+          : 100,
+      readingWarmth:
+        typeof parsed.readingWarmth === "number" &&
+        Number.isFinite(parsed.readingWarmth)
+          ? Math.max(0, Math.min(60, Math.round(parsed.readingWarmth)))
+          : 0,
+      autoTurnSeconds:
+        parsed.autoTurnSeconds === 30 ||
+        parsed.autoTurnSeconds === 60 ||
+        parsed.autoTurnSeconds === 90 ||
+        parsed.autoTurnSeconds === 120
+          ? parsed.autoTurnSeconds
+          : 0,
+      audioShadowGapSeconds:
+        parsed.audioShadowGapSeconds === 2 ||
+        parsed.audioShadowGapSeconds === 4 ||
+        parsed.audioShadowGapSeconds === 6 ||
+        parsed.audioShadowGapSeconds === -1
+          ? parsed.audioShadowGapSeconds
+          : 0,
     };
   } catch {
     return { ...DEFAULT_STATE };

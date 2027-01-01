@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowRight, X } from "lucide-react";
+import { ArrowRight, Clock, Trash2, X } from "lucide-react";
 import type { QvpDataRepository } from "@/src/qvp/qvp-data-repository";
 import type {
   QvpAtlas,
@@ -10,7 +10,39 @@ import type {
   QvpPage,
   QvpSurahInfo,
 } from "@/src/qvp/types";
-import { toArabicDigits } from "@/src/utils/arabic";
+import { juzLabel, toArabicDigits } from "@/src/utils/arabic";
+
+const RECENT_SEARCHES_KEY = "momken_quran_recent_searches_v1";
+
+function toLatinDigits(s: string): string {
+  return s.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+}
+
+function loadRecentSearches(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_SEARCHES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 0).slice(0, 6)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentSearch(q: string): string[] {
+  const clean = q.trim();
+  if (clean.length < 2) return loadRecentSearches();
+  const prev = loadRecentSearches().filter((x) => x !== clean);
+  const next = [clean, ...prev].slice(0, 6);
+  try {
+    window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+  return next;
+}
 
 interface WordSearchHit {
   page: number;
@@ -59,8 +91,10 @@ export default function SearchModal({
   const [wordHits, setWordHits] = useState<WordSearchHit[]>([]);
   const [cachedCount, setCachedCount] = useState(0);
   const [searching, setSearching] = useState(false);
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
   useEffect(() => {
+    setRecentSearches(loadRecentSearches());
     repository?.getCachedPageNumbers().then((pages) => {
       setCachedCount(pages.length);
     });
@@ -180,9 +214,35 @@ export default function SearchModal({
     return () => clearTimeout(timer);
   }, [query, runSearch]);
 
-  const pageJump = Number(query.trim());
+  const normalizedNumeric = toLatinDigits(query.trim());
+  const pageJump = /^\d+$/.test(normalizedNumeric)
+    ? Number(normalizedNumeric)
+    : NaN;
   const isPageJump =
     Number.isInteger(pageJump) && pageJump >= 1 && pageJump <= 604;
+
+  const refMatch = normalizedNumeric.match(/^(\d{1,3})\s*[:،,/.\s]\s*(\d{1,3})$/);
+  const surahAyahJump = (() => {
+    if (!refMatch || !atlas) return null;
+    const s = Number(refMatch[1]);
+    const a = Number(refMatch[2]);
+    if (s < 1 || s > 114 || a < 1) return null;
+    const info = atlas.surah(s);
+    if (!info || a > info.ayahCount) return null;
+    const page = atlas.pageOf(s, a);
+    if (!page) return null;
+    return { surah: s, ayah: a, page, surahName: info.arabic };
+  })();
+
+  const juzMatch = normalizedNumeric.match(/^(?:الجزء|جزء|juz|j)\s*(\d{1,2})$/i);
+  const juzJump = (() => {
+    if (!juzMatch || !atlas) return null;
+    const j = Number(juzMatch[1]);
+    if (j < 1 || j > 30) return null;
+    const info = atlas.rubuAlHizb((j - 1) * 8 + 1);
+    if (!info) return null;
+    return { juz: j, page: info.page };
+  })();
 
   const sheetBg = isDark
     ? oledBlack
@@ -236,10 +296,53 @@ export default function SearchModal({
 
       {/* Results */}
       <div className="flex-1 overflow-y-auto">
+        {surahAyahJump && (
+          <button
+            type="button"
+            onClick={() => {
+              setRecentSearches(saveRecentSearch(query));
+              onSelectPage(surahAyahJump.page, {
+                surah: surahAyahJump.surah,
+                ayah: surahAyahJump.ayah,
+              });
+              onClose();
+            }}
+            className="flex w-full items-center justify-between border-b border-black/5 px-5 py-3.5 text-right hover:bg-black/[0.03] dark:border-white/5 dark:hover:bg-white/[0.03]"
+          >
+            <span className={`text-base font-semibold ${accent}`}>
+              الانتقال إلى سورة {surahAyahJump.surahName} • آية{" "}
+              {toArabicDigits(surahAyahJump.ayah)}
+            </span>
+            <span className={`text-sm tabular-nums ${muted}`}>
+              ص {toArabicDigits(surahAyahJump.page)}
+            </span>
+          </button>
+        )}
+
+        {juzJump && (
+          <button
+            type="button"
+            onClick={() => {
+              setRecentSearches(saveRecentSearch(query));
+              onSelectPage(juzJump.page);
+              onClose();
+            }}
+            className="flex w-full items-center justify-between border-b border-black/5 px-5 py-3.5 text-right hover:bg-black/[0.03] dark:border-white/5 dark:hover:bg-white/[0.03]"
+          >
+            <span className={`text-base font-semibold ${accent}`}>
+              الانتقال إلى {juzLabel(juzJump.juz)}
+            </span>
+            <span className={`text-sm tabular-nums ${muted}`}>
+              ص {toArabicDigits(juzJump.page)}
+            </span>
+          </button>
+        )}
+
         {isPageJump && (
           <button
             type="button"
             onClick={() => {
+              setRecentSearches(saveRecentSearch(query));
               onSelectPage(pageJump);
               onClose();
             }}
@@ -293,6 +396,7 @@ export default function SearchModal({
                   key={hit.key}
                   type="button"
                   onClick={() => {
+                    setRecentSearches(saveRecentSearch(query));
                     onSelectPage(hit.page, {
                       surah: hit.surah,
                       ayah: hit.ayah,
@@ -327,6 +431,8 @@ export default function SearchModal({
         {!searching &&
           query.trim().length > 0 &&
           !isPageJump &&
+          !surahAyahJump &&
+          !juzJump &&
           surahHits.length === 0 &&
           wordHits.length === 0 && (
             <div className={`px-6 py-12 text-center text-sm ${muted}`}>
@@ -335,9 +441,52 @@ export default function SearchModal({
           )}
 
         {query.trim().length === 0 && (
-          <div className={`px-6 py-10 text-center text-xs ${muted}`}>
-            بحث شامل في جميع صفحات المصحف (٦٠٤ صفحة) • محفوظ محلياً دون اتصال:{" "}
-            {toArabicDigits(cachedCount)} / ٦٠٤
+          <div className="flex flex-col gap-5 px-5 py-8">
+            {recentSearches.length > 0 && (
+              <div>
+                <div className="mb-2.5 flex items-center justify-between">
+                  <span className={`flex items-center gap-1.5 text-xs font-semibold ${muted}`}>
+                    <Clock className="h-3.5 w-3.5" />
+                    <span>عمليات البحث الأخيرة</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.localStorage.removeItem(RECENT_SEARCHES_KEY);
+                      setRecentSearches([]);
+                    }}
+                    className={`flex items-center gap-1 text-[11px] hover:underline ${muted}`}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span>مسح</span>
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {recentSearches.map((term) => (
+                    <button
+                      key={term}
+                      type="button"
+                      onClick={() => setQuery(term)}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-medium transition-colors ${stripBg} hover:bg-[#176B45]/12`}
+                    >
+                      {term}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className={`text-center text-xs leading-relaxed ${muted}`}>
+              <div>
+                بحث شامل في جميع صفحات المصحف (٦٠٤ صفحة) • محفوظ محلياً دون اتصال:{" "}
+                {toArabicDigits(cachedCount)} / ٦٠٤
+              </div>
+              <div className="mt-1.5 opacity-80">
+                تلميح: اكتب رقم صفحة مثل <span dir="ltr" className="font-mono">255</span>{" "}
+                أو مرجع آية مثل <span dir="ltr" className="font-mono">2:255</span>{" "}
+                أو <span className="font-medium">جزء ٣٠</span>
+              </div>
+            </div>
           </div>
         )}
       </div>
