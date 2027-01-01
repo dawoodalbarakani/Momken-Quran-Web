@@ -45,23 +45,28 @@ export async function GET(req: NextRequest) {
   ] = await Promise.allSettled([
     fetch(
       `https://quranenc.com/api/v1/translation/aya/arabic_mokhtasar/${surah}/${ayah}`,
-      { next: { revalidate: 86400 } }
+      { next: { revalidate: 86400 },
+        signal: AbortSignal.timeout(8_000) }
     ),
     fetch(
       `https://api.alquran.cloud/v1/ayah/${surah}:${ayah}/editions/ar.muyassar,ar.jalalayn`,
-      { next: { revalidate: 86400 } }
+      { next: { revalidate: 86400 },
+        signal: AbortSignal.timeout(8_000) }
     ),
     fetch(
       `https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/ar-tafseer-al-saddi/${surah}/${ayah}.json`,
-      { next: { revalidate: 86400 } }
+      { next: { revalidate: 86400 },
+        signal: AbortSignal.timeout(8_000) }
     ),
     fetch(
       `https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/ar-tafsir-ibn-kathir/${surah}/${ayah}.json`,
-      { next: { revalidate: 86400 } }
+      { next: { revalidate: 86400 },
+        signal: AbortSignal.timeout(8_000) }
     ),
     fetch(
       `https://api.alquran.cloud/v1/ayah/${surah}:${ayah}/editions/en.sahih,fr.hamidullah,id.indonesian,ur.jalandhry,tr.diyanet`,
-      { next: { revalidate: 86400 } }
+      { next: { revalidate: 86400 },
+        signal: AbortSignal.timeout(8_000) }
     ),
   ]);
 
