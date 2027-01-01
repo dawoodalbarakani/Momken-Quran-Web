@@ -10,7 +10,7 @@ const PRECACHE_URLS = [
   "/pwa-512x512.png",
   "/pwa-maskable-512x512.png",
   "/qvp/qvp.js",
-  "/qvp/qvp_bg.wasm",
+  "/qvp/qvp_ffi.wasm",
   "/assets/quran-ws/surah-headers/mushaf-hafs-madinah-mumtaza.svg",
   "/assets/quran-ws/surah-headers/mushaf-hafs-madinah-kabir.svg",
   "/assets/quran-ws/surah-headers/mushaf-qalon.svg",
