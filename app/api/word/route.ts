@@ -119,7 +119,8 @@ function getMorphologyMap(): Promise<Map<string, MorphSegment[]>> {
       try {
         const res = await fetch(
           "https://raw.githubusercontent.com/mustafa0x/quran-morphology/master/quran-morphology.txt",
-          { next: { revalidate: 604800 } }
+          { next: { revalidate: 604800 },
+          signal: AbortSignal.timeout(8_000) }
         );
         if (!res.ok) return new Map();
         const text = await res.text();
@@ -211,7 +212,8 @@ export async function GET(req: NextRequest) {
     getMorphologyMap(),
     fetch(
       `https://api.quran.com/api/v4/verses/by_key/${surah}:${ayah}?words=true&word_fields=text_uthmani,audio_url,translation,transliteration`,
-      { next: { revalidate: 86400 } }
+      { next: { revalidate: 86400 },
+        signal: AbortSignal.timeout(8_000) }
     ),
   ]);
 
