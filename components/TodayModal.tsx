@@ -2,6 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
+import {
+  FADE_BACKDROP,
+  MODAL_SURFACE_ANIMATE,
+  MODAL_SURFACE_EXIT,
+  MODAL_SURFACE_INITIAL,
+  SPRING_SHEET,
+} from "@/src/utils/motion";
 import { Share2, X } from "lucide-react";
 import type { QvpDataRepository } from "@/src/qvp/qvp-data-repository";
 import type { QvpAtlas, QvpEngine } from "@/src/qvp/types";
@@ -119,13 +126,15 @@ export default function TodayModal({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 sm:items-center sm:p-4"
+      transition={FADE_BACKDROP}
+      className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-[2px] sm:items-center sm:p-4"
       onClick={onClose}
     >
       <motion.div
-        initial={{ y: 36, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: 36, opacity: 0 }}
+        initial={MODAL_SURFACE_INITIAL}
+        animate={MODAL_SURFACE_ANIMATE}
+        exit={MODAL_SURFACE_EXIT}
+        transition={SPRING_SHEET}
         onClick={(e) => e.stopPropagation()}
         className={`flex max-h-[88dvh] w-full max-w-lg flex-col overflow-y-auto rounded-t-[28px] px-5 pb-8 pt-5 shadow-2xl sm:rounded-3xl ${sheetBg}`}
       >

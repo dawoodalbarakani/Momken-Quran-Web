@@ -234,11 +234,12 @@ export function MushafOrnamentsOverlay({
               src={`/assets/quran-ws/surah-headers/${ornamentStyle}.svg`}
               alt=""
               fill
+              priority
               sizes="(max-width: 1024px) 100vw, 480px"
               referrerPolicy="no-referrer"
               aria-hidden="true"
               draggable={false}
-              className={`h-full w-full object-fill select-none transition-all duration-200 ${
+              className={`h-full w-full object-fill select-none transition-all duration-300 ${
                 isDark
                   ? oledBlack
                     ? "opacity-90 brightness-95 contrast-105 hue-rotate-180 invert-[0.88] sepia-[0.22]"

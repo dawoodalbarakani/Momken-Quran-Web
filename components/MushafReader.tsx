@@ -1,7 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import {
+  animate,
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+} from "motion/react";
 import {
   Calendar,
   ChevronDown,
@@ -10,6 +15,7 @@ import {
   Eye,
   EyeOff,
   FileEdit,
+  Keyboard,
   List,
   Pause,
   Play,
@@ -36,6 +42,7 @@ import ReciterModal from "@/components/ReciterModal";
 import SearchModal from "@/components/SearchModal";
 import SettingsModal from "@/components/SettingsModal";
 import ShareAyahModal from "@/components/ShareAyahModal";
+import ShortcutsModal from "@/components/ShortcutsModal";
 import TafsirModal from "@/components/TafsirModal";
 import TodayModal from "@/components/TodayModal";
 import WordMenuModal, { type SelectedWord } from "@/components/WordMenuModal";
@@ -58,12 +65,24 @@ import {
   type AyahNote,
   type BookmarkEntry,
   type FavoriteAyah,
+  type HifzRating,
   type MemorizationMaskStyle,
   type ReaderPersistedState,
 } from "@/src/storage/reader-store";
 import { juzLabel, toArabicDigits } from "@/src/utils/arabic";
 import { resolvePlayableAudioUrl } from "@/src/utils/audio-cache";
+import {
+  computeNextHifzReview,
+  formatRelativeReview,
+  getDueHifzReviews,
+} from "@/src/utils/hifz";
 import { localDateKey, sendReadingNotification } from "@/src/utils/reminders";
+import {
+  EASE_ARCHIVAL,
+  SPRING_PILL,
+  TRANSITION_CHROME,
+  TRANSITION_PAGE_TURN,
+} from "@/src/utils/motion";
 
 const IDENTITY_VIEW: QvpView = { scale: 1, offsetX: 0, offsetY: 0 };
 
@@ -96,6 +115,7 @@ type ActiveModal =
       textWithDiacritics: string;
       textWithoutDiacritics: string;
     }
+  | { type: "shortcuts" }
   | null;
 
 function formatError(err: unknown): string {
@@ -117,11 +137,13 @@ export default function MushafReader() {
   const audioHighlightRef = useRef<number>(0);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const pageAnimRef = useRef<HTMLDivElement | null>(null);
   const ornamentsLayerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const companionStageRef = useRef<HTMLDivElement | null>(null);
   const companionOrnamentsLayerRef = useRef<HTMLDivElement | null>(null);
   const companionCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pageTurnDirRef = useRef<1 | -1>(1);
   const rafRef = useRef<number | null>(null);
   const drawFrameRef = useRef<() => void>(() => {});
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -151,6 +173,7 @@ export default function MushafReader() {
     SurahHeaderBox[]
   >([]);
 
+  const prefersReducedMotion = useReducedMotion();
   const [systemDark, setSystemDark] = useState(false);
   const [isWideScreen, setIsWideScreen] = useState(false);
   const [state, setState] = useState<ReaderPersistedState>(DEFAULT_STATE);
@@ -973,12 +996,30 @@ export default function MushafReader() {
         pageRef.current = next;
         viewRef.current = { ...IDENTITY_VIEW };
 
+        const prevPageNum = pageNumberRef.current;
+        if (target !== prevPageNum) {
+          pageTurnDirRef.current = target > prevPageNum ? 1 : -1;
+        }
         setPageNumber(target);
         setSliderDraft(null);
         setLoadingPage(false);
         setError(null);
         recordPageVisit(target, atlasRef.current);
         setPageRevision((r) => r + 1);
+
+        if (!prefersReducedMotion && pageAnimRef.current && target !== prevPageNum) {
+          const dir = pageTurnDirRef.current;
+          // In RTL Mushaf, advancing to next page turns naturally toward the right.
+          animate(
+            pageAnimRef.current,
+            {
+              opacity: [0.35, 1],
+              x: [dir * -26, 0],
+              scale: [0.992, 1],
+            },
+            TRANSITION_PAGE_TURN
+          );
+        }
 
         if (previous) {
           requestAnimationFrame(() => previous.free());
@@ -1005,7 +1046,7 @@ export default function MushafReader() {
         return null;
       }
     },
-    [highlightAyahOnPage, recordPageVisit, stopAudio]
+    [highlightAyahOnPage, prefersReducedMotion, recordPageVisit, stopAudio]
   );
 
   const playAyahQueue = useCallback(
@@ -1235,13 +1276,45 @@ export default function MushafReader() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (activeModal !== null) {
+          e.preventDefault();
+          setActiveModal(null);
+        } else if (selectedAyah !== null || selectedWord !== null) {
+          e.preventDefault();
+          clearSelection();
+        } else if (audioControlsOpen) {
+          e.preventDefault();
+          setAudioControlsOpen(false);
+        } else if (memorizationActive) {
+          e.preventDefault();
+          setMemorizationActive(false);
+        }
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
       if (
         activeModal !== null ||
         selectedAyah !== null ||
         selectedWord !== null ||
         initializing
-      )
+      ) {
         return;
+      }
+
       const step = spreadActiveRef.current ? 2 : 1;
       if (e.key === "ArrowLeft") {
         e.preventDefault();
@@ -1251,11 +1324,41 @@ export default function MushafReader() {
         e.preventDefault();
         const prev = Math.max(1, pageNumberRef.current - step);
         if (prev !== pageNumberRef.current) void loadPage(prev);
+      } else if (e.key === " " || e.code === "Space") {
+        e.preventDefault();
+        handleTogglePlay();
+      } else if (e.key === "m" || e.key === "M") {
+        e.preventDefault();
+        clearSelection();
+        setAudioControlsOpen(false);
+        setMemorizationActive((v) => !v);
+      } else if (e.key === "s" || e.key === "S") {
+        e.preventDefault();
+        setState((prev) => ({
+          ...prev,
+          spreadEnabled: !prev.spreadEnabled,
+        }));
+      } else if (e.key === "/") {
+        e.preventDefault();
+        setActiveModal({ type: "search" });
+      } else if (e.key === "?") {
+        e.preventDefault();
+        setActiveModal({ type: "shortcuts" });
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeModal, initializing, loadPage, selectedAyah, selectedWord]);
+  }, [
+    activeModal,
+    audioControlsOpen,
+    clearSelection,
+    handleTogglePlay,
+    initializing,
+    loadPage,
+    memorizationActive,
+    selectedAyah,
+    selectedWord,
+  ]);
 
   const applyZoom = useCallback(
     (focalX: number, focalY: number, factor: number) => {
@@ -2008,7 +2111,7 @@ export default function MushafReader() {
               </div>
             </div>
           ) : (
-            <>
+            <div ref={pageAnimRef} className="relative h-full w-full will-change-transform">
               <div
                 ref={ornamentsLayerRef}
                 style={{ transformOrigin: "0 0" }}
@@ -2035,16 +2138,22 @@ export default function MushafReader() {
                 onContextMenu={handleCanvasContextMenu}
                 className="relative z-10 block h-full w-full cursor-pointer select-none touch-none [-webkit-touch-callout:none]"
               />
-              {loadingPage && (
-                <div
-                  className={`absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden ${
-                    isDark ? "bg-white/10" : "bg-[#E4D9C9]"
-                  }`}
-                >
-                  <div className="h-full w-1/3 animate-pulse bg-[#176B45]" />
-                </div>
-              )}
-            </>
+              <AnimatePresence>
+                {loadingPage && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                    className={`absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden ${
+                      isDark ? "bg-white/10" : "bg-[#E4D9C9]"
+                    }`}
+                  >
+                    <div className="mushaf-loading-bar h-full w-1/3 rounded-full bg-[#176B45]" />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           )}
         </main>
 
@@ -2083,35 +2192,45 @@ export default function MushafReader() {
       </div>
 
       {/* Ornamental Page Cartouche Footer when overlay hidden */}
-      {!initializing && !error && !controlsVisible && (
-        spreadActive && companionPageNumber ? (
-          <div dir="rtl" className="grid shrink-0 grid-cols-2">
-            <div className={pageNumber % 2 === 1 ? "order-1" : "order-2"}>
+      <AnimatePresence>
+        {!initializing && !error && !controlsVisible && (
+          <motion.div
+            key="cartouche-footer"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={TRANSITION_CHROME}
+          >
+            {spreadActive && companionPageNumber ? (
+              <div dir="rtl" className="grid shrink-0 grid-cols-2">
+                <div className={pageNumber % 2 === 1 ? "order-1" : "order-2"}>
+                  <PageCartoucheFooter
+                    pageNumber={pageNumber}
+                    hizbNumber={pageMeta.hizbNumber}
+                    isDark={isDark}
+                    oledBlack={oledActive}
+                  />
+                </div>
+                <div className={pageNumber % 2 === 1 ? "order-2" : "order-1"}>
+                  <PageCartoucheFooter
+                    pageNumber={companionPageNumber}
+                    hizbNumber={companionMeta.hizbNumber}
+                    isDark={isDark}
+                    oledBlack={oledActive}
+                  />
+                </div>
+              </div>
+            ) : (
               <PageCartoucheFooter
                 pageNumber={pageNumber}
                 hizbNumber={pageMeta.hizbNumber}
                 isDark={isDark}
                 oledBlack={oledActive}
               />
-            </div>
-            <div className={pageNumber % 2 === 1 ? "order-2" : "order-1"}>
-              <PageCartoucheFooter
-                pageNumber={companionPageNumber}
-                hizbNumber={companionMeta.hizbNumber}
-                isDark={isDark}
-                oledBlack={oledActive}
-              />
-            </div>
-          </div>
-        ) : (
-          <PageCartoucheFooter
-            pageNumber={pageNumber}
-            hizbNumber={pageMeta.hizbNumber}
-            isDark={isDark}
-            oledBlack={oledActive}
-          />
-        )
-      )}
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Floating Overlay Chrome (matches Screenshot 7) */}
       <AnimatePresence>
@@ -2119,11 +2238,11 @@ export default function MushafReader() {
           <>
             {/* Top Overlay Toolbar */}
             <motion.header
-              initial={{ opacity: 0, y: -12 }}
+              initial={{ opacity: 0, y: -14 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.16 }}
-              className={`absolute inset-x-0 top-0 z-20 flex h-14 items-center justify-between px-4 backdrop-blur-sm ${overlayBg}`}
+              exit={{ opacity: 0, y: -14 }}
+              transition={TRANSITION_CHROME}
+              className={`absolute inset-x-0 top-0 z-20 flex h-14 items-center justify-between px-4 backdrop-blur-md ${overlayBg}`}
             >
               <div className={`flex items-center gap-1.5 sm:gap-2 ${accent}`}>
                 <button
@@ -2194,6 +2313,15 @@ export default function MushafReader() {
                 >
                   <Columns2 className="h-5 w-5" strokeWidth={1.85} />
                 </button>
+                <button
+                  type="button"
+                  title="اختصارات لوحة المفاتيح"
+                  aria-label="اختصارات لوحة المفاتيح"
+                  onClick={() => setActiveModal({ type: "shortcuts" })}
+                  className="hidden h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-black/5 dark:hover:bg-white/10 lg:flex"
+                >
+                  <Keyboard className="h-5 w-5" strokeWidth={1.85} />
+                </button>
               </div>
 
               <div
@@ -2232,10 +2360,10 @@ export default function MushafReader() {
 
             {/* Bottom Floating Reciter Pill + Memorization Audio Popover */}
             <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 12 }}
-              transition={{ duration: 0.16 }}
+              initial={{ opacity: 0, y: 16, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 14, scale: 0.96 }}
+              transition={SPRING_PILL}
               className="pointer-events-none absolute inset-x-0 bottom-[66px] z-20 flex flex-col items-center px-4"
             >
               <AnimatePresence>
@@ -2293,52 +2421,102 @@ export default function MushafReader() {
                 )}
               </AnimatePresence>
 
-              <div
-                className={`pointer-events-auto flex h-12 items-center gap-2 rounded-2xl px-3 shadow-md ring-1 ${
+              <motion.div
+                layout
+                transition={SPRING_PILL}
+                className={`pointer-events-auto flex h-12 items-center gap-2 rounded-2xl px-3 shadow-lg backdrop-blur-md ring-1 ${
                   oledActive
-                    ? "bg-[#151515] text-[#ECE7DC] ring-white/10"
+                    ? "bg-[#151515]/95 text-[#ECE7DC] ring-white/10"
                     : isDark
-                      ? "bg-[#2A2E29] text-[#ECE7DC] ring-white/10"
-                      : "bg-[#F2EDE4] text-[#176B45] ring-black/5"
+                      ? "bg-[#2A2E29]/95 text-[#ECE7DC] ring-white/10"
+                      : "bg-[#F2EDE4]/95 text-[#176B45] ring-black/5"
                 }`}
               >
-                <button
+                <motion.button
+                  whileTap={{ scale: 0.9 }}
                   type="button"
                   onClick={handleTogglePlay}
                   aria-label={audioPlaying ? "إيقاف التلاوة" : "تشغيل التلاوة"}
-                  className={`flex h-9 w-9 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
+                  className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
                 >
-                  {audioBuffering ? (
-                    <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                  ) : audioPlaying ? (
-                    <Pause className="h-6 w-6 fill-current" />
-                  ) : (
-                    <Play className="h-6 w-6 fill-current" />
-                  )}
-                </button>
+                  <AnimatePresence mode="wait" initial={false}>
+                    {audioBuffering ? (
+                      <motion.div
+                        key="buffering"
+                        initial={{ opacity: 0, scale: 0.7 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.7 }}
+                        transition={{ duration: 0.14 }}
+                        className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                      />
+                    ) : audioPlaying ? (
+                      <motion.span
+                        key="pause"
+                        initial={{ opacity: 0, scale: 0.7 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.7 }}
+                        transition={{ duration: 0.14 }}
+                        className="flex items-center justify-center"
+                      >
+                        <Pause className="h-6 w-6 fill-current" />
+                      </motion.span>
+                    ) : (
+                      <motion.span
+                        key="play"
+                        initial={{ opacity: 0, scale: 0.7 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.7 }}
+                        transition={{ duration: 0.14 }}
+                        className="flex items-center justify-center"
+                      >
+                        <Play className="h-6 w-6 fill-current" />
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                </motion.button>
 
                 <button
                   type="button"
                   onClick={() => setActiveModal({ type: "reciters" })}
-                  className={`flex items-center gap-1.5 rounded-xl px-2 py-1 hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
+                  className={`flex items-center gap-1.5 rounded-xl px-2 py-1 transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${accent}`}
                 >
                   <ChevronDown className="h-4 w-4" />
                   <span className="text-sm font-semibold">
                     {activeReciter.name}
                   </span>
+                  {audioPlaying && !audioBuffering && (
+                    <span
+                      aria-hidden="true"
+                      className="flex h-3.5 items-center gap-0.5 px-0.5"
+                    >
+                      <span
+                        className="audio-wave-bar h-3 w-0.5 rounded-full bg-current"
+                        style={{ animationDelay: "0ms" }}
+                      />
+                      <span
+                        className="audio-wave-bar h-3.5 w-0.5 rounded-full bg-current"
+                        style={{ animationDelay: "160ms" }}
+                      />
+                      <span
+                        className="audio-wave-bar h-2.5 w-0.5 rounded-full bg-current"
+                        style={{ animationDelay: "320ms" }}
+                      />
+                    </span>
+                  )}
                   {playingAyah && (
-                    <span className="mr-1 rounded-full bg-black/10 px-1.5 py-0.5 text-[11px] tabular-nums dark:bg-white/15">
+                    <span className="mr-0.5 rounded-full bg-black/10 px-1.5 py-0.5 text-[11px] tabular-nums dark:bg-white/15">
                       {toArabicDigits(playingAyah.ayah)}
                     </span>
                   )}
                 </button>
 
-                <button
+                <motion.button
+                  whileTap={{ scale: 0.92 }}
                   type="button"
                   onClick={() => setAudioControlsOpen((v) => !v)}
                   aria-label="إعدادات التكرار والسرعة ومؤقت النوم"
                   title="إعدادات التلاوة والحفظ"
-                  className={`flex h-9 items-center gap-1 rounded-xl px-2 hover:bg-black/5 dark:hover:bg-white/10 ${
+                  className={`flex h-9 items-center gap-1 rounded-xl px-2 transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
                     audioControlsOpen ? "bg-[#176B45]/12" : ""
                   } ${accent}`}
                 >
@@ -2366,17 +2544,17 @@ export default function MushafReader() {
                         .join(" · ")}
                     </span>
                   )}
-                </button>
-              </div>
+                </motion.button>
+              </motion.div>
             </motion.div>
 
             {/* Bottom Scrubber Footer */}
             <motion.footer
-              initial={{ opacity: 0, y: 12 }}
+              initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 12 }}
-              transition={{ duration: 0.16 }}
-              className={`absolute inset-x-0 bottom-0 z-20 flex h-14 items-center gap-3 px-4 backdrop-blur-sm ${overlayBg}`}
+              exit={{ opacity: 0, y: 14 }}
+              transition={TRANSITION_CHROME}
+              className={`absolute inset-x-0 bottom-0 z-20 flex h-14 items-center gap-3 px-4 backdrop-blur-md ${overlayBg}`}
             >
               <button
                 type="button"
@@ -2461,6 +2639,10 @@ export default function MushafReader() {
           <MemorizationBar
             maskStyle={state.memorizationMaskStyle}
             hiddenCount={hiddenWordCount}
+            currentReview={
+              state.hifzReviews.find((r) => r.page === pageNumber) ?? null
+            }
+            dueReviewCount={getDueHifzReviews(state.hifzReviews).length}
             isDark={isDark}
             oledBlack={oledActive}
             onChangeStyle={(style) =>
@@ -2477,6 +2659,18 @@ export default function MushafReader() {
               const page = pageRef.current;
               if (!page) return;
               page.unmaskNext(5);
+              setHiddenWordCount(page.maskHidden().length);
+              drawFrame();
+            }}
+            onRevealFirstWords={() => {
+              const page = pageRef.current;
+              if (!page) return;
+              page.maskAll();
+              for (let i = 0; i < page.nWords; i++) {
+                if (page.wordKey(i).endsWith(":1")) {
+                  page.unmaskWord(i);
+                }
+              }
               setHiddenWordCount(page.maskHidden().length);
               drawFrame();
             }}
@@ -2500,6 +2694,36 @@ export default function MushafReader() {
               page.maskAll();
               setHiddenWordCount(page.maskHidden().length);
               drawFrame();
+            }}
+            onRatePage={(rating: HifzRating) => {
+              const surahLabel = pageMeta.surahName || `صفحة ${pageNumber}`;
+              let nextEntryLabel = "";
+              setState((prev) => {
+                const existing = prev.hifzReviews.find(
+                  (r) => r.page === pageNumber
+                );
+                const updated = computeNextHifzReview(
+                  existing,
+                  pageNumber,
+                  surahLabel,
+                  rating
+                );
+                nextEntryLabel = formatRelativeReview(updated.nextReviewAt);
+                const rest = prev.hifzReviews.filter(
+                  (r) => r.page !== pageNumber
+                );
+                return {
+                  ...prev,
+                  hifzReviews: [...rest, updated].sort(
+                    (a, b) => a.nextReviewAt - b.nextReviewAt
+                  ),
+                };
+              });
+              showMessage(
+                nextEntryLabel
+                  ? `تم جدولة مراجعة الصفحة (${nextEntryLabel})`
+                  : "تم حفظ تقييم الحفظ"
+              );
             }}
             onClose={() => setMemorizationActive(false)}
           />
@@ -2618,6 +2842,7 @@ export default function MushafReader() {
             notes={state.notes}
             history={state.history}
             khatmah={state.khatmah}
+            hifzReviews={state.hifzReviews}
             isDark={isDark}
             oledBlack={oledActive}
             onSelectPage={(p, ayah) =>
@@ -2737,6 +2962,9 @@ export default function MushafReader() {
             favoriteReciters={state.favoriteReciters}
             currentPageNumber={pageNumber}
             currentPageAyahKeys={pageAyahKeys}
+            currentSurahNumber={pageMeta.surahNumber}
+            currentJuzNumber={pageMeta.juz}
+            atlas={atlasRef.current}
             isDark={isDark}
             oledBlack={oledActive}
             onSelectReciter={(nextId) => {
@@ -2871,22 +3099,31 @@ export default function MushafReader() {
             onClose={() => setActiveModal(null)}
           />
         )}
+
+        {activeModal?.type === "shortcuts" && (
+          <ShortcutsModal
+            isDark={isDark}
+            oledBlack={oledActive}
+            onClose={() => setActiveModal(null)}
+          />
+        )}
       </AnimatePresence>
 
       {/* Floating Snackbar */}
       <AnimatePresence>
         {toastMessage && (
           <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 14, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.95 }}
+            transition={{ duration: 0.2, ease: EASE_ARCHIVAL }}
             className="pointer-events-none fixed inset-x-4 bottom-32 z-50 flex justify-center"
           >
             <div
-              className={`rounded-xl px-4 py-2.5 text-sm shadow-lg ${
+              className={`rounded-xl px-4 py-2.5 text-sm shadow-lg backdrop-blur-md ${
                 isDark
-                  ? "bg-[#ECE7DC] text-[#20231F]"
-                  : "bg-[#24201B] text-[#F8F1E3]"
+                  ? "bg-[#ECE7DC]/95 text-[#20231F]"
+                  : "bg-[#24201B]/95 text-[#F8F1E3]"
               }`}
             >
               {toastMessage}

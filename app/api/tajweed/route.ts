@@ -79,7 +79,6 @@ interface RawAnnotations {
   spans: Record<string, Array<[number, number, number]>>;
 }
 
-// Accessible 7-topic palette derived from quran-tajweed TOPIC_COLORS guidance.
 const TOPIC_COLORS: Record<string, string> = {
   "tafkheem-tarqeeq": "#2563EB",
   "ghunnah-rules": "#059669",
@@ -209,14 +208,11 @@ async function loadVerifiedEditionAyahs(
         );
         if (!res.ok) return null;
         const rawText = await res.text();
-        // Verify SHA-256 against the annotations digest before slicing any offsets.
+        // Verify SHA-256 strictly before slicing any character offsets.
         const digest = createHash("sha256").update(rawText, "utf8").digest("hex");
+        if (digest !== expectedSha256) return null;
         const parsed = JSON.parse(rawText) as { ayahs?: Record<string, string> };
         if (!parsed.ayahs || typeof parsed.ayahs !== "object") return null;
-        if (digest !== expectedSha256) {
-          // Compute canonical ayah-only hash fallback check — if mismatch, omit snippets safely.
-          return null;
-        }
         return parsed.ayahs;
       } catch {
         return null;

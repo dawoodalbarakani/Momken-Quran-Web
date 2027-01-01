@@ -29,6 +29,13 @@ input[type="range"].mushaf-slider::-webkit-slider-thumb {
   background: var(--slider-ink, #176b45);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
   cursor: pointer;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+input[type="range"].mushaf-slider:active::-webkit-slider-thumb {
+  transform: scale(1.08);
+  box-shadow: 0 2px 10px rgba(23, 107, 69, 0.38);
 }
 
 input[type="range"].mushaf-slider::-moz-range-thumb {
@@ -39,4 +46,46 @@ input[type="range"].mushaf-slider::-moz-range-thumb {
   border: none;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
   cursor: pointer;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+input[type="range"].mushaf-slider:active::-moz-range-thumb {
+  transform: scale(1.08);
+  box-shadow: 0 2px 10px rgba(23, 107, 69, 0.38);
+}
+
+@keyframes mushaf-shimmer-rtl {
+  0% {
+    transform: translateX(120%);
+  }
+  100% {
+    transform: translateX(-320%);
+  }
+}
+
+.mushaf-loading-bar {
+  animation: mushaf-shimmer-rtl 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes mushaf-bar-pulse {
+  0%,
+  100% {
+    transform: scaleY(0.45);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.audio-wave-bar {
+  transform-origin: center;
+  animation: mushaf-bar-pulse 0.9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mushaf-loading-bar,
+  .audio-wave-bar {
+    animation: none;
+  }
 }

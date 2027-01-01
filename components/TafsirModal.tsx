@@ -2,6 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
+import {
+  FADE_BACKDROP,
+  MODAL_SURFACE_ANIMATE,
+  MODAL_SURFACE_EXIT,
+  MODAL_SURFACE_INITIAL,
+  SPRING_SHEET,
+  SPRING_TAB,
+} from "@/src/utils/motion";
 import { ArrowLeft, ArrowRight, Check, Share2, X } from "lucide-react";
 import type { TajweedLookupResponse } from "@/app/api/tajweed/route";
 import {
@@ -180,13 +188,15 @@ export default function TafsirModal({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center sm:p-4"
+      transition={FADE_BACKDROP}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] sm:items-center sm:p-4"
       onClick={onClose}
     >
       <motion.div
-        initial={{ y: 36, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: 36, opacity: 0 }}
+        initial={MODAL_SURFACE_INITIAL}
+        animate={MODAL_SURFACE_ANIMATE}
+        exit={MODAL_SURFACE_EXIT}
+        transition={SPRING_SHEET}
         onClick={(e) => e.stopPropagation()}
         className={`flex h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] shadow-2xl sm:rounded-3xl ${sheetBg}`}
       >
@@ -219,43 +229,38 @@ export default function TafsirModal({
 
         {/* Segmented Library Mode: Tafsir vs Translations vs Tajweed */}
         <div className="px-5 pb-3">
-          <div className="mx-auto flex max-w-xs overflow-hidden rounded-xl border border-[#176B45]">
-            <button
-              type="button"
-              onClick={() => setLibraryTab("tafsir")}
-              className={`flex-1 py-1.5 text-sm font-semibold transition-colors ${
-                libraryTab === "tafsir"
-                  ? "bg-[#176B45] text-white"
-                  : "bg-transparent"
-              }`}
-            >
-              التفسير
-            </button>
-            <button
-              type="button"
-              onClick={() => setLibraryTab("translation")}
-              className={`flex-1 py-1.5 text-sm font-semibold transition-colors ${
-                libraryTab === "translation"
-                  ? "bg-[#176B45] text-white"
-                  : "bg-transparent"
-              }`}
-            >
-              التراجم
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setEditing(false);
-                setLibraryTab("tajweed");
-              }}
-              className={`flex-1 py-1.5 text-sm font-semibold transition-colors ${
-                libraryTab === "tajweed"
-                  ? "bg-[#176B45] text-white"
-                  : "bg-transparent"
-              }`}
-            >
-              التجويد
-            </button>
+          <div className="relative mx-auto grid max-w-xs grid-cols-3 rounded-xl border border-[#176B45]/80 p-0.5">
+            {(
+              [
+                { id: "tafsir", label: "التفسير" },
+                { id: "translation", label: "التراجم" },
+                { id: "tajweed", label: "التجويد" },
+              ] as const
+            ).map((item) => {
+              const active = libraryTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (item.id === "tajweed") setEditing(false);
+                    setLibraryTab(item.id);
+                  }}
+                  className={`relative z-10 rounded-lg py-1.5 text-sm font-semibold transition-colors ${
+                    active ? "text-white" : ""
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="tafsir-mode-pill"
+                      transition={SPRING_TAB}
+                      className="absolute inset-0 -z-10 rounded-lg bg-[#176B45]"
+                    />
+                  )}
+                  {item.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 

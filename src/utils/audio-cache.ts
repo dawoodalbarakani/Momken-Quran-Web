@@ -17,6 +17,20 @@ export async function getCachedAudioCount(): Promise<number> {
   }
 }
 
+export async function getCachedAudioForReciter(
+  reciterFolder: string
+): Promise<number> {
+  if (!isCacheSupported()) return 0;
+  try {
+    const cache = await caches.open(AUDIO_CACHE_NAME);
+    const keys = await cache.keys();
+    const token = `/data/${reciterFolder}/`;
+    return keys.filter((req) => req.url.includes(token)).length;
+  } catch {
+    return 0;
+  }
+}
+
 export async function clearCachedAudio(): Promise<void> {
   if (!isCacheSupported()) return;
   try {
@@ -26,11 +40,62 @@ export async function clearCachedAudio(): Promise<void> {
   }
 }
 
+export async function clearCachedAudioForReciter(
+  reciterFolder: string
+): Promise<number> {
+  if (!isCacheSupported()) return 0;
+  try {
+    const cache = await caches.open(AUDIO_CACHE_NAME);
+    const keys = await cache.keys();
+    const token = `/data/${reciterFolder}/`;
+    let removed = 0;
+    for (const req of keys) {
+      if (req.url.includes(token)) {
+        if (await cache.delete(req)) removed++;
+      }
+    }
+    return removed;
+  } catch {
+    return 0;
+  }
+}
+
+export function buildSurahAyahKeys(
+  surahNumber: number,
+  ayahCount: number
+): [number, number][] {
+  const keys: [number, number][] = [];
+  for (let a = 1; a <= ayahCount; a++) {
+    keys.push([surahNumber, a]);
+  }
+  return keys;
+}
+
+export function buildPageRangeAyahKeys(
+  firstPage: number,
+  lastPage: number,
+  getPageAyahKeys: (page: number) => [number, number][]
+): [number, number][] {
+  const seen = new Set<string>();
+  const out: [number, number][] = [];
+  for (let p = firstPage; p <= lastPage; p++) {
+    for (const [s, a] of getPageAyahKeys(p)) {
+      const k = `${s}:${a}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        out.push([s, a]);
+      }
+    }
+  }
+  return out;
+}
+
 export async function downloadAyahAudioList(
   reciterFolder: string,
   ayahKeys: [number, number][],
   onProgress?: (done: number, total: number) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  concurrency = 3
 ): Promise<{ saved: number; failed: number }> {
   if (!isCacheSupported() || ayahKeys.length === 0) {
     return { saved: 0, failed: ayahKeys.length };
@@ -39,30 +104,43 @@ export async function downloadAyahAudioList(
   const cache = await caches.open(AUDIO_CACHE_NAME);
   let saved = 0;
   let failed = 0;
+  let completed = 0;
   const total = ayahKeys.length;
+  let cursor = 0;
 
-  for (let i = 0; i < total; i++) {
-    if (signal?.aborted) break;
-    const [surah, ayah] = ayahKeys[i];
-    const url = ayahAudioUrl(reciterFolder, surah, ayah);
-    try {
-      const existing = await cache.match(url);
-      if (existing) {
-        saved++;
-      } else {
-        const res = await fetch(url, { mode: "cors", signal });
-        if (res.ok) {
-          await cache.put(url, res.clone());
+  const worker = async () => {
+    while (cursor < total) {
+      if (signal?.aborted) break;
+      const idx = cursor++;
+      const [surah, ayah] = ayahKeys[idx];
+      const url = ayahAudioUrl(reciterFolder, surah, ayah);
+      try {
+        const existing = await cache.match(url);
+        if (existing) {
           saved++;
         } else {
-          failed++;
+          const res = await fetch(url, { mode: "cors", signal });
+          if (res.ok) {
+            await cache.put(url, res.clone());
+            saved++;
+          } else {
+            failed++;
+          }
         }
+      } catch {
+        if (!signal?.aborted) failed++;
+      } finally {
+        completed++;
+        onProgress?.(completed, total);
       }
-    } catch {
-      failed++;
     }
-    onProgress?.(i + 1, total);
-  }
+  };
+
+  const workers = Array.from(
+    { length: Math.min(Math.max(1, concurrency), total) },
+    () => worker()
+  );
+  await Promise.all(workers);
 
   return { saved, failed };
 }

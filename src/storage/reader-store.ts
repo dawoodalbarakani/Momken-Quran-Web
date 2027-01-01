@@ -56,6 +56,18 @@ export const ORNAMENT_STYLE_OPTIONS: OrnamentStyleOption[] = [
   },
 ];
 
+export type HifzRating = "hard" | "good" | "easy";
+
+export interface HifzReviewEntry {
+  page: number;
+  surahName: string;
+  intervalDays: number;
+  reps: number;
+  lastReviewedAt: number;
+  nextReviewAt: number;
+  lastRating: HifzRating;
+}
+
 export interface BookmarkEntry {
   id: string;
   page: number;
@@ -248,6 +260,7 @@ export interface ReaderPersistedState {
   notes: AyahNote[];
   history: HistoryEntry[];
   khatmah: KhatmahState;
+  hifzReviews: HifzReviewEntry[];
   enabledTafsirs: string[];
   enabledTranslations: string[];
   shareIncludeDiacritics: boolean;
@@ -284,6 +297,7 @@ export const DEFAULT_STATE: ReaderPersistedState = {
     startedAt: 0,
     dailyLog: {},
   },
+  hifzReviews: [],
   enabledTafsirs: ["mukhtasar", "muyassar", "saddi", "jalalayn"],
   enabledTranslations: ["en_sahih", "fr_hamidullah"],
   shareIncludeDiacritics: true,
@@ -480,6 +494,24 @@ export function loadReaderState(): ReaderPersistedState {
       notes,
       history,
       khatmah,
+      hifzReviews: Array.isArray(parsed.hifzReviews)
+        ? parsed.hifzReviews.filter(
+            (r): r is HifzReviewEntry =>
+              !!r &&
+              typeof r.page === "number" &&
+              Number.isInteger(r.page) &&
+              r.page >= 1 &&
+              r.page <= 604 &&
+              typeof r.surahName === "string" &&
+              typeof r.intervalDays === "number" &&
+              Number.isFinite(r.intervalDays) &&
+              typeof r.reps === "number" &&
+              typeof r.nextReviewAt === "number" &&
+              (r.lastRating === "hard" ||
+                r.lastRating === "good" ||
+                r.lastRating === "easy")
+          )
+        : [],
       enabledTafsirs:
         enabledTafsirs.length > 0
           ? enabledTafsirs

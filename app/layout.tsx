@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import MotionProvider from "@/components/MotionProvider";
+import PwaServiceWorkerRegister from "@/components/PwaServiceWorkerRegister";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -35,7 +37,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ar" dir="rtl" className="h-full">
       <body className="h-full antialiased selection:bg-emerald-700/20">
-        {children}
+        <MotionProvider>
+          {children}
+          <PwaServiceWorkerRegister />
+        </MotionProvider>
       </body>
     </html>
   );

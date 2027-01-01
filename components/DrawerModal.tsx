@@ -18,10 +18,13 @@ import type {
   AyahNote,
   BookmarkEntry,
   FavoriteAyah,
+  HifzReviewEntry,
   HistoryEntry,
   KhatmahState,
 } from "@/src/storage/reader-store";
 import { juzLabel, toArabicDigits } from "@/src/utils/arabic";
+import { formatRelativeReview, getDueHifzReviews } from "@/src/utils/hifz";
+import { FADE_BACKDROP, SPRING_SHEET, SPRING_TAB } from "@/src/utils/motion";
 import { localDateKey } from "@/src/utils/reminders";
 
 export type DrawerTab =
@@ -42,6 +45,7 @@ interface DrawerModalProps {
   notes: AyahNote[];
   history: HistoryEntry[];
   khatmah: KhatmahState;
+  hifzReviews: HifzReviewEntry[];
   isDark: boolean;
   oledBlack: boolean;
   onSelectPage: (page: number, ayah?: { surah: number; ayah: number }) => void;
@@ -72,6 +76,7 @@ export default function DrawerModal({
   notes,
   history,
   khatmah,
+  hifzReviews,
   isDark,
   oledBlack,
   onSelectPage,
@@ -212,14 +217,15 @@ export default function DrawerModal({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-40 flex justify-start bg-black/40"
+      transition={FADE_BACKDROP}
+      className="fixed inset-0 z-40 flex justify-start bg-black/40 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <motion.aside
         initial={{ x: "100%" }}
         animate={{ x: 0 }}
         exit={{ x: "100%" }}
-        transition={{ type: "spring", damping: 30, stiffness: 320 }}
+        transition={SPRING_SHEET}
         onClick={(e) => e.stopPropagation()}
         className={`flex h-full w-[86vw] max-w-[420px] flex-col shadow-2xl ${drawerBg}`}
       >
@@ -227,30 +233,35 @@ export default function DrawerModal({
         <div className="flex-1 overflow-y-auto px-5 pb-4 pt-6">
           {tab === "surahs" && (
             <div className="flex flex-col">
-              {/* Top Segmented Toggle */}
-              <div className="mx-auto mb-5 flex w-60 overflow-hidden rounded-lg border border-[#176B45]">
-                <button
-                  type="button"
-                  onClick={() => setIndexMode("surahs")}
-                  className={`flex-1 py-1.5 text-sm font-medium transition-colors ${
-                    indexMode === "surahs"
-                      ? `${accentBg} text-white`
-                      : "bg-transparent"
-                  }`}
-                >
-                  السور
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIndexMode("quarters")}
-                  className={`flex-1 py-1.5 text-sm font-medium transition-colors ${
-                    indexMode === "quarters"
-                      ? `${accentBg} text-white`
-                      : "bg-transparent"
-                  }`}
-                >
-                  الأرباع
-                </button>
+              {/* Top Segmented Toggle with sliding active indicator */}
+              <div className="relative mx-auto mb-5 grid w-60 grid-cols-2 rounded-xl border border-[#176B45]/80 p-0.5">
+                {(
+                  [
+                    { id: "surahs", label: "السور" },
+                    { id: "quarters", label: "الأرباع" },
+                  ] as const
+                ).map((item) => {
+                  const active = indexMode === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setIndexMode(item.id)}
+                      className={`relative z-10 rounded-lg py-1.5 text-sm font-medium transition-colors ${
+                        active ? "text-white" : ""
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="drawer-index-pill"
+                          transition={SPRING_TAB}
+                          className={`absolute inset-0 -z-10 rounded-lg ${accentBg}`}
+                        />
+                      )}
+                      {item.label}
+                    </button>
+                  );
+                })}
               </div>
 
               <h2 className="mb-3 text-2xl font-bold">الفهرس</h2>
@@ -490,6 +501,57 @@ export default function DrawerModal({
                 </div>
               </div>
 
+              {/* Spaced Repetition Hifz Reviews */}
+              {hifzReviews.length > 0 && (
+                <div className={`rounded-2xl p-4 shadow-xs ${cardBg}`}>
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <span className="text-xs font-semibold">
+                      مراجعة الحفظ المتباعد
+                    </span>
+                    <span className={`text-[11px] tabular-nums ${muted}`}>
+                      {toArabicDigits(getDueHifzReviews(hifzReviews).length)} مستحقة
+                    </span>
+                  </div>
+                  <div className="flex flex-col divide-y divide-black/5 dark:divide-white/5">
+                    {[...hifzReviews]
+                      .sort((a, b) => a.nextReviewAt - b.nextReviewAt)
+                      .slice(0, 6)
+                      .map((r) => {
+                        const isDue = r.nextReviewAt <= Date.now();
+                        return (
+                          <button
+                            key={r.page}
+                            type="button"
+                            onClick={() => {
+                              onSelectPage(r.page);
+                              onClose();
+                            }}
+                            className="flex min-h-[40px] items-center justify-between py-2 text-right text-xs hover:opacity-80"
+                          >
+                            <div>
+                              <span className="font-semibold">
+                                سورة {r.surahName}
+                              </span>
+                              <span className={`mr-1.5 tabular-nums ${muted}`}>
+                                ص {toArabicDigits(r.page)}
+                              </span>
+                            </div>
+                            <span
+                              className={`text-[11px] font-medium ${
+                                isDue
+                                  ? "text-amber-600 dark:text-amber-400"
+                                  : muted
+                              }`}
+                            >
+                              {formatRelativeReview(r.nextReviewAt)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
               {/* Recent Reading History */}
               {history.length > 0 && (
                 <div className={`rounded-2xl p-4 shadow-xs ${cardBg}`}>
@@ -719,19 +781,27 @@ export default function DrawerModal({
           ).map(({ id, label, Icon }) => {
             const active = tab === id;
             return (
-              <button
+              <motion.button
+                whileTap={{ scale: 0.94 }}
                 key={id}
                 type="button"
                 onClick={() => setTab(id)}
-                className={`flex flex-col items-center gap-1 py-1 text-[10px] font-medium transition-colors ${
+                className={`relative flex flex-col items-center gap-1 rounded-xl py-1.5 text-[10px] font-medium transition-colors ${
                   active ? accent : muted
                 }`}
               >
+                {active && (
+                  <motion.span
+                    layoutId="drawer-bottom-tab"
+                    transition={SPRING_TAB}
+                    className={`absolute inset-x-3 top-0 h-0.5 rounded-full ${accentBg}`}
+                  />
+                )}
                 <Icon
-                  className={`h-5 w-5 ${active ? "stroke-[2.2]" : ""}`}
+                  className={`h-5 w-5 transition-transform ${active ? "stroke-[2.2] scale-105" : ""}`}
                 />
                 <span className="truncate">{label}</span>
-              </button>
+              </motion.button>
             );
           })}
         </nav>

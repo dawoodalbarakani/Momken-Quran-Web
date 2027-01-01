@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
+import { EASE_ARCHIVAL, FADE_BACKDROP, SPRING_SHEET } from "@/src/utils/motion";
 import {
   Bookmark,
   BookOpen,
@@ -127,14 +128,15 @@ export default function AyahSheet({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-40 flex items-end justify-center bg-black/35"
+      transition={FADE_BACKDROP}
+      className="fixed inset-0 z-40 flex items-end justify-center bg-black/35 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <motion.div
         initial={{ y: "100%" }}
         animate={{ y: 0 }}
         exit={{ y: "100%" }}
-        transition={{ type: "spring", damping: 28, stiffness: 320 }}
+        transition={SPRING_SHEET}
         onClick={(e) => e.stopPropagation()}
         className={`flex max-h-[82dvh] w-full max-w-lg flex-col overflow-y-auto rounded-t-[28px] px-4 pb-6 pt-5 shadow-2xl ${sheetBg}`}
       >
@@ -222,30 +224,40 @@ export default function AyahSheet({
               <Bookmark className={`h-5 w-5 ${accent}`} />
             </button>
 
-            {showCustomBookmark && (
-              <div className="flex items-center gap-2 border-t border-black/5 px-4 py-3 dark:border-white/5">
-                <input
-                  type="text"
-                  value={bookmarkLabel}
-                  onChange={(e) => setBookmarkLabel(e.target.value)}
-                  placeholder="اسم الفاصل..."
-                  className="flex-1 rounded-xl border border-black/15 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-[#176B45] dark:border-white/15"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    onAddCustomBookmark(
-                      bookmarkLabel.trim() ||
-                        `${surahName}: ${toArabicDigits(ayah)}`
-                    );
-                    setShowCustomBookmark(false);
-                  }}
-                  className="rounded-xl bg-[#176B45] px-3.5 py-1.5 text-xs font-semibold text-white"
+            <AnimatePresence initial={false}>
+              {showCustomBookmark && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.22, ease: EASE_ARCHIVAL }}
+                  className="overflow-hidden border-t border-black/5 dark:border-white/5"
                 >
-                  حفظ
-                </button>
-              </div>
-            )}
+                  <div className="flex items-center gap-2 px-4 py-3">
+                    <input
+                      type="text"
+                      value={bookmarkLabel}
+                      onChange={(e) => setBookmarkLabel(e.target.value)}
+                      placeholder="اسم الفاصل..."
+                      className="flex-1 rounded-xl border border-black/15 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-[#176B45] dark:border-white/15"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAddCustomBookmark(
+                          bookmarkLabel.trim() ||
+                            `${surahName}: ${toArabicDigits(ayah)}`
+                        );
+                        setShowCustomBookmark(false);
+                      }}
+                      className="rounded-xl bg-[#176B45] px-3.5 py-1.5 text-xs font-semibold text-white"
+                    >
+                      حفظ
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* Card 2: Audio */}
@@ -273,40 +285,50 @@ export default function AyahSheet({
               <SkipForward className={`h-5 w-5 ${accent}`} />
             </button>
 
-            {showPlayUntil && (
-              <div className="grid grid-cols-3 gap-2 border-t border-black/5 px-4 py-3 dark:border-white/5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onPlayUntil("five");
-                    onClose();
-                  }}
-                  className="rounded-xl bg-black/5 py-2 text-xs font-medium hover:bg-black/10 dark:bg-white/10"
+            <AnimatePresence initial={false}>
+              {showPlayUntil && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.22, ease: EASE_ARCHIVAL }}
+                  className="overflow-hidden border-t border-black/5 dark:border-white/5"
                 >
-                  ٥ آيات
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onPlayUntil("page");
-                    onClose();
-                  }}
-                  className="rounded-xl bg-black/5 py-2 text-xs font-medium hover:bg-black/10 dark:bg-white/10"
-                >
-                  نهاية الصفحة
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onPlayUntil("surah");
-                    onClose();
-                  }}
-                  className="rounded-xl bg-black/5 py-2 text-xs font-medium hover:bg-black/10 dark:bg-white/10"
-                >
-                  نهاية السورة
-                </button>
-              </div>
-            )}
+                  <div className="grid grid-cols-3 gap-2 px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPlayUntil("five");
+                        onClose();
+                      }}
+                      className="rounded-xl bg-black/5 py-2 text-xs font-medium hover:bg-black/10 dark:bg-white/10"
+                    >
+                      ٥ آيات
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPlayUntil("page");
+                        onClose();
+                      }}
+                      className="rounded-xl bg-black/5 py-2 text-xs font-medium hover:bg-black/10 dark:bg-white/10"
+                    >
+                      نهاية الصفحة
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPlayUntil("surah");
+                        onClose();
+                      }}
+                      className="rounded-xl bg-black/5 py-2 text-xs font-medium hover:bg-black/10 dark:bg-white/10"
+                    >
+                      نهاية السورة
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* Card 3: Library / Tafsir & Tajweed */}
@@ -349,67 +371,77 @@ export default function AyahSheet({
               </div>
             </button>
 
-            {showQiraat && (
-              <div className="border-t border-black/5 px-4 py-3 dark:border-white/5">
-                {qiraatLoading ? (
-                  <div className="flex justify-center py-4">
-                    <div
-                      className={`h-5 w-5 animate-spin rounded-full border-2 border-t-transparent ${
-                        isDark ? "border-[#ECE7DC]" : "border-[#176B45]"
-                      }`}
-                    />
-                  </div>
-                ) : qiraatError || !qiraatData ? (
-                  <p className={`py-2 text-center text-xs ${muted}`}>
-                    تعذر تحميل مقابلة عدّ الآي حالياً.
-                  </p>
-                ) : (
-                  <div className="flex flex-col gap-2">
-                    {qiraatData.systems.map((sys) => {
-                      const numbersLabel = sys.ayahs
-                        .map((n) => toArabicDigits(n))
-                        .join("، ");
-                      return (
+            <AnimatePresence initial={false}>
+              {showQiraat && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.24, ease: EASE_ARCHIVAL }}
+                  className="overflow-hidden border-t border-black/5 dark:border-white/5"
+                >
+                  <div className="px-4 py-3">
+                    {qiraatLoading ? (
+                      <div className="flex justify-center py-4">
                         <div
-                          key={sys.systemId}
-                          className={`flex items-start justify-between gap-3 rounded-xl px-3 py-2 text-xs ${
-                            sys.differsFromKufi
-                              ? isDark
-                                ? "bg-[#7FD1A6]/10"
-                                : "bg-[#176B45]/8"
-                              : "bg-black/[0.025] dark:bg-white/[0.035]"
+                          className={`h-5 w-5 animate-spin rounded-full border-2 border-t-transparent ${
+                            isDark ? "border-[#ECE7DC]" : "border-[#176B45]"
                           }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="font-semibold">{sys.labelAr}</div>
-                            <div className={`mt-0.5 text-[11px] ${muted}`}>
-                              {sys.recitersAr}
-                            </div>
-                          </div>
-                          <div className="shrink-0 text-left">
-                            <div className="font-semibold tabular-nums">
-                              {sys.status === "split"
-                                ? `تنقسم إلى ${numbersLabel}`
-                                : `آية ${numbersLabel}`}
-                            </div>
-                            {sys.mergesWithNext && (
-                              <div
-                                className={`mt-0.5 text-[10px] font-medium ${accent}`}
-                              >
-                                تُدمج مع التالية
+                        />
+                      </div>
+                    ) : qiraatError || !qiraatData ? (
+                      <p className={`py-2 text-center text-xs ${muted}`}>
+                        تعذر تحميل مقابلة عدّ الآي حالياً.
+                      </p>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        {qiraatData.systems.map((sys) => {
+                          const numbersLabel = sys.ayahs
+                            .map((n) => toArabicDigits(n))
+                            .join("، ");
+                          return (
+                            <div
+                              key={sys.systemId}
+                              className={`flex items-start justify-between gap-3 rounded-xl px-3 py-2 text-xs ${
+                                sys.differsFromKufi
+                                  ? isDark
+                                    ? "bg-[#7FD1A6]/10"
+                                    : "bg-[#176B45]/8"
+                                  : "bg-black/[0.025] dark:bg-white/[0.035]"
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold">{sys.labelAr}</div>
+                                <div className={`mt-0.5 text-[11px] ${muted}`}>
+                                  {sys.recitersAr}
+                                </div>
                               </div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                    <p className={`pt-1 text-[10px] ${muted}`}>
-                      المصدر: {qiraatData.attribution}
-                    </p>
+                              <div className="shrink-0 text-left">
+                                <div className="font-semibold tabular-nums">
+                                  {sys.status === "split"
+                                    ? `تنقسم إلى ${numbersLabel}`
+                                    : `آية ${numbersLabel}`}
+                                </div>
+                                {sys.mergesWithNext && (
+                                  <div
+                                    className={`mt-0.5 text-[10px] font-medium ${accent}`}
+                                  >
+                                    تُدمج مع التالية
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                        <p className={`pt-1 text-[10px] ${muted}`}>
+                          المصدر: {qiraatData.attribution}
+                        </p>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            )}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* Card 4: Notes */}
@@ -430,45 +462,55 @@ export default function AyahSheet({
               <Pencil className={`h-5 w-5 ${accent}`} />
             </button>
 
-            {showNoteEditor && (
-              <div className="flex flex-col gap-2 border-t border-black/5 px-4 py-3 dark:border-white/5">
-                <textarea
-                  rows={3}
-                  value={noteBody}
-                  onChange={(e) => setNoteBody(e.target.value)}
-                  placeholder={`أضف ملاحظة على ${surahName}: ${toArabicDigits(ayah)} (صفحة ${toArabicDigits(page)})...`}
-                  className="w-full rounded-xl border border-black/15 bg-transparent p-2.5 text-sm outline-none focus:border-[#176B45] dark:border-white/15"
-                />
-                <div className="flex items-center justify-end gap-2">
-                  {existingNote && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onDeleteNote();
-                        setNoteBody("");
-                        setShowNoteEditor(false);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs text-red-600 hover:bg-red-500/10"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>حذف</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (noteBody.trim()) {
-                        onSaveNote(noteBody.trim());
-                        setShowNoteEditor(false);
-                      }
-                    }}
-                    className="rounded-xl bg-[#176B45] px-4 py-1.5 text-xs font-semibold text-white"
-                  >
-                    حفظ الملاحظة
-                  </button>
-                </div>
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {showNoteEditor && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.22, ease: EASE_ARCHIVAL }}
+                  className="overflow-hidden border-t border-black/5 dark:border-white/5"
+                >
+                  <div className="flex flex-col gap-2 px-4 py-3">
+                    <textarea
+                      rows={3}
+                      value={noteBody}
+                      onChange={(e) => setNoteBody(e.target.value)}
+                      placeholder={`أضف ملاحظة على ${surahName}: ${toArabicDigits(ayah)} (صفحة ${toArabicDigits(page)})...`}
+                      className="w-full rounded-xl border border-black/15 bg-transparent p-2.5 text-sm outline-none focus:border-[#176B45] dark:border-white/15"
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      {existingNote && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteNote();
+                            setNoteBody("");
+                            setShowNoteEditor(false);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs text-red-600 hover:bg-red-500/10"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>حذف</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (noteBody.trim()) {
+                            onSaveNote(noteBody.trim());
+                            setShowNoteEditor(false);
+                          }
+                        }}
+                        className="rounded-xl bg-[#176B45] px-4 py-1.5 text-xs font-semibold text-white"
+                      >
+                        حفظ الملاحظة
+                      </button>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </div>
       </motion.div>

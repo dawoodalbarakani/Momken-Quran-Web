@@ -133,7 +133,7 @@ export async function GET(req: NextRequest) {
         entry.status === "split" && Array.isArray(entry.splits_into)
           ? entry.splits_into
           : [entry.target_ayah];
-      // Per qiraat-ayah-map spec: merges_with_next is independent of status.
+      // merges_with_next is independent of status per qiraat-ayah-map spec.
       const mergesWithNext = entry.merges_with_next === true;
       const differs =
         ayahs.length !== 1 || ayahs[0] !== ayah || mergesWithNext;

@@ -100,11 +100,11 @@ export default function AudioControlsPopover({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12, scale: 0.98 }}
+      initial={{ opacity: 0, y: 14, scale: 0.95 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: 12, scale: 0.98 }}
-      transition={{ duration: 0.16 }}
-      className={`pointer-events-auto mb-2 max-h-[65dvh] w-full max-w-[390px] overflow-y-auto rounded-3xl p-4 shadow-xl ring-1 backdrop-blur-md ${cardBg}`}
+      exit={{ opacity: 0, y: 10, scale: 0.95 }}
+      transition={{ type: "spring", damping: 28, stiffness: 400, mass: 0.8 }}
+      className={`pointer-events-auto mb-2 max-h-[65dvh] w-full max-w-[390px] origin-bottom overflow-y-auto rounded-3xl p-4 shadow-xl ring-1 backdrop-blur-md ${cardBg}`}
     >
       <div className="mb-3 flex items-center justify-between">
         <span className="text-sm font-semibold">إعدادات التلاوة والحفظ</span>

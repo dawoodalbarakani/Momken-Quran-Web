@@ -2,13 +2,23 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { Download, Info, Star, Trash2, Volume2, X } from "lucide-react";
-import { RECITERS, type ReciterOption } from "@/src/storage/reader-store";
-import { toArabicDigits } from "@/src/utils/arabic";
 import {
-  clearCachedAudio,
+  FADE_BACKDROP,
+  MODAL_SURFACE_ANIMATE,
+  MODAL_SURFACE_EXIT,
+  MODAL_SURFACE_INITIAL,
+  SPRING_SHEET,
+} from "@/src/utils/motion";
+import { Download, Info, Star, Trash2, Volume2, X } from "lucide-react";
+import type { QvpAtlas } from "@/src/qvp/types";
+import { RECITERS, type ReciterOption } from "@/src/storage/reader-store";
+import { juzLabel, toArabicDigits } from "@/src/utils/arabic";
+import {
+  buildSurahAyahKeys,
+  clearCachedAudioForReciter,
   downloadAyahAudioList,
   getCachedAudioCount,
+  getCachedAudioForReciter,
 } from "@/src/utils/audio-cache";
 
 interface ReciterModalProps {
@@ -16,6 +26,9 @@ interface ReciterModalProps {
   favoriteReciters: string[];
   currentPageNumber: number;
   currentPageAyahKeys: [number, number][];
+  currentSurahNumber: number | null;
+  currentJuzNumber: number | null;
+  atlas: QvpAtlas | null;
   isDark: boolean;
   oledBlack: boolean;
   onSelectReciter: (reciterId: string) => void;
@@ -29,6 +42,9 @@ export default function ReciterModal({
   favoriteReciters,
   currentPageNumber,
   currentPageAyahKeys,
+  currentSurahNumber,
+  currentJuzNumber,
+  atlas,
   isDark,
   oledBlack,
   onSelectReciter,
@@ -37,24 +53,62 @@ export default function ReciterModal({
   onClose,
 }: ReciterModalProps) {
   const [cachedTracks, setCachedTracks] = useState(0);
-  const [downloading, setDownloading] = useState(false);
+  const [reciterTracks, setReciterTracks] = useState(0);
+  const [downloadingLabel, setDownloadingLabel] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number }>({
     done: 0,
     total: 0,
   });
   const abortRef = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    void getCachedAudioCount().then(setCachedTracks);
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, []);
-
   const activeReciter = useMemo(
     () => RECITERS.find((r) => r.id === selectedReciterId) ?? RECITERS[0],
     [selectedReciterId]
   );
+
+  const refreshCounts = async (folder: string) => {
+    const [total, perReciter] = await Promise.all([
+      getCachedAudioCount(),
+      getCachedAudioForReciter(folder),
+    ]);
+    setCachedTracks(total);
+    setReciterTracks(perReciter);
+  };
+
+  useEffect(() => {
+    void refreshCounts(activeReciter.folder);
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, [activeReciter.folder]);
+
+  const currentSurahInfo = useMemo(() => {
+    if (!atlas || !currentSurahNumber) return null;
+    return atlas.surah(currentSurahNumber);
+  }, [atlas, currentSurahNumber]);
+
+  const currentJuzAyahKeys = useMemo<[number, number][]>(() => {
+    if (!atlas || !currentJuzNumber) return [];
+    const startDiv = atlas.juz(currentJuzNumber);
+    if (!startDiv) return [];
+    const endDiv = currentJuzNumber < 30 ? atlas.juz(currentJuzNumber + 1) : null;
+    const surahs = atlas.surahs();
+    const out: [number, number][] = [];
+
+    for (const s of surahs) {
+      if (s.number < startDiv.surah) continue;
+      if (endDiv && s.number > endDiv.surah) break;
+      const firstAyah = s.number === startDiv.surah ? startDiv.ayah : 1;
+      const lastAyah =
+        endDiv && s.number === endDiv.surah
+          ? endDiv.ayah - 1
+          : s.ayahCount;
+      for (let a = firstAyah; a <= lastAyah; a++) {
+        out.push([s.number, a]);
+      }
+    }
+    return out;
+  }, [atlas, currentJuzNumber]);
 
   const { favList, otherList } = useMemo(() => {
     const favSet = new Set(favoriteReciters);
@@ -67,41 +121,46 @@ export default function ReciterModal({
     return { favList: favs, otherList: others };
   }, [favoriteReciters]);
 
-  const handleDownloadCurrentPage = async () => {
-    if (downloading || currentPageAyahKeys.length === 0) return;
+  const handleDownloadBatch = async (
+    label: string,
+    keys: [number, number][]
+  ) => {
+    if (downloadingLabel || keys.length === 0) return;
     const controller = new AbortController();
     abortRef.current = controller;
-    setDownloading(true);
-    setProgress({ done: 0, total: currentPageAyahKeys.length });
+    setDownloadingLabel(label);
+    setProgress({ done: 0, total: keys.length });
 
     const { saved, failed } = await downloadAyahAudioList(
       activeReciter.folder,
-      currentPageAyahKeys,
+      keys,
       (done, total) => setProgress({ done, total }),
-      controller.signal
+      controller.signal,
+      3
     );
 
-    const count = await getCachedAudioCount();
-    setCachedTracks(count);
-    setDownloading(false);
+    await refreshCounts(activeReciter.folder);
+    setDownloadingLabel(null);
     if (!controller.signal.aborted) {
       if (failed === 0) {
-        onNotify(
-          `تم تحميل تلاوة الصفحة ${toArabicDigits(currentPageNumber)} (${toArabicDigits(saved)} آية)`
-        );
+        onNotify(`تم تحميل ${label} (${toArabicDigits(saved)} آية)`);
       } else {
         onNotify(
-          `تم حفظ ${toArabicDigits(saved)} آية وتعذر ${toArabicDigits(failed)}`
+          `تم حفظ ${toArabicDigits(saved)} آية من ${label} وتعذر ${toArabicDigits(failed)}`
         );
       }
     }
   };
 
-  const handleClearAudioCache = async () => {
+  const handleClearReciterAudio = async () => {
     abortRef.current?.abort();
-    await clearCachedAudio();
-    setCachedTracks(0);
-    onNotify("تم مسح المقاطع الصوتية المحفوظة محلياً");
+    const removed = await clearCachedAudioForReciter(activeReciter.folder);
+    await refreshCounts(activeReciter.folder);
+    onNotify(
+      removed > 0
+        ? `تم مسح ${toArabicDigits(removed)} مقطعاً للقارئ ${activeReciter.name}`
+        : "لا توجد مقاطع محفوظة لهذا القارئ"
+    );
   };
 
   const sheetBg = isDark
@@ -159,7 +218,9 @@ export default function ReciterModal({
           <button
             type="button"
             onClick={() => onToggleFavoriteReciter(r.id)}
-            aria-label={isFav ? `إزالة ${r.name} من المفضلة` : `إضافة ${r.name} للمفضلة`}
+            aria-label={
+              isFav ? `إزالة ${r.name} من المفضلة` : `إضافة ${r.name} للمفضلة`
+            }
             className={`flex h-9 w-9 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 ${
               isFav ? "text-amber-500" : muted
             }`}
@@ -180,18 +241,27 @@ export default function ReciterModal({
     );
   };
 
+  const surahAyahKeys = currentSurahInfo
+    ? buildSurahAyahKeys(currentSurahInfo.number, currentSurahInfo.ayahCount)
+    : [];
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 sm:items-center sm:p-4"
+      transition={FADE_BACKDROP}
+      className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 backdrop-blur-[2px] sm:items-center sm:p-4"
       onClick={onClose}
     >
       <motion.div
-        initial={{ y: 32, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: 32, opacity: 0 }}
+        role="dialog"
+        aria-modal="true"
+        aria-label="اختيار القارئ وتحميل التلاوات"
+        initial={MODAL_SURFACE_INITIAL}
+        animate={MODAL_SURFACE_ANIMATE}
+        exit={MODAL_SURFACE_EXIT}
+        transition={SPRING_SHEET}
         onClick={(e) => e.stopPropagation()}
         className={`flex h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] shadow-2xl sm:rounded-3xl ${sheetBg}`}
       >
@@ -208,24 +278,26 @@ export default function ReciterModal({
           </button>
         </div>
 
-        {/* Offline Audio Download Manager */}
+        {/* Offline Audio Download Manager: Page / Surah / Juz */}
         <div className="px-4 pb-3">
           <div className={`rounded-2xl p-3.5 shadow-xs ${cardBg}`}>
-            <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="mb-2.5 flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-sm font-semibold">
-                  تحميل الصوت دون اتصال
+                  إدارة تحميل الصوت دون اتصال
                 </div>
                 <div className={`text-[11px] ${muted}`}>
-                  القارئ الحالي: {activeReciter.name} • محفوظ:{" "}
-                  {toArabicDigits(cachedTracks)} مقطع
+                  {activeReciter.name} • لهذا القارئ:{" "}
+                  {toArabicDigits(reciterTracks)} مقطع • الإجمالي:{" "}
+                  {toArabicDigits(cachedTracks)}
                 </div>
               </div>
-              {cachedTracks > 0 && (
+              {reciterTracks > 0 && (
                 <button
                   type="button"
-                  onClick={() => void handleClearAudioCache()}
-                  aria-label="مسح الصوتيات المحفوظة"
+                  onClick={() => void handleClearReciterAudio()}
+                  title={`مسح مقاطع ${activeReciter.name}`}
+                  aria-label="مسح صوتيات القارئ الحالي"
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-black/5 hover:bg-black/10 dark:bg-white/10"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -233,7 +305,7 @@ export default function ReciterModal({
               )}
             </div>
 
-            {downloading ? (
+            {downloadingLabel ? (
               <div>
                 <div className="mb-1.5 h-2 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
                   <div
@@ -245,8 +317,8 @@ export default function ReciterModal({
                 </div>
                 <div className="flex items-center justify-between text-[11px]">
                   <span className={muted}>
-                    جاري التحميل: {toArabicDigits(progress.done)} /{" "}
-                    {toArabicDigits(progress.total)}
+                    جاري تحميل {downloadingLabel}: {toArabicDigits(progress.done)}{" "}
+                    / {toArabicDigits(progress.total)}
                   </span>
                   <button
                     type="button"
@@ -258,18 +330,65 @@ export default function ReciterModal({
                 </div>
               </div>
             ) : (
-              <button
-                type="button"
-                disabled={currentPageAyahKeys.length === 0}
-                onClick={() => void handleDownloadCurrentPage()}
-                className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#176B45] text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
-              >
-                <Download className="h-4 w-4" />
-                <span>
-                  تحميل تلاوة الصفحة {toArabicDigits(currentPageNumber)} (
-                  {toArabicDigits(currentPageAyahKeys.length)} آية)
-                </span>
-              </button>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={currentPageAyahKeys.length === 0}
+                  onClick={() =>
+                    void handleDownloadBatch(
+                      `الصفحة ${toArabicDigits(currentPageNumber)}`,
+                      currentPageAyahKeys
+                    )
+                  }
+                  className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl bg-[#176B45] px-1.5 py-1.5 text-[11px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <Download className="h-3.5 w-3.5" />
+                    <span>الصفحة</span>
+                  </span>
+                  <span className="text-[10px] opacity-85 tabular-nums">
+                    {toArabicDigits(currentPageAyahKeys.length)} آية
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={surahAyahKeys.length === 0}
+                  onClick={() =>
+                    void handleDownloadBatch(
+                      `سورة ${currentSurahInfo?.arabic ?? ""}`,
+                      surahAyahKeys
+                    )
+                  }
+                  className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl bg-black/5 px-1.5 py-1.5 text-[11px] font-semibold transition-colors hover:bg-black/10 disabled:opacity-40 dark:bg-white/10 dark:hover:bg-white/15"
+                >
+                  <span className="truncate">
+                    {currentSurahInfo?.arabic ?? "السورة"}
+                  </span>
+                  <span className={`text-[10px] tabular-nums ${muted}`}>
+                    {toArabicDigits(surahAyahKeys.length)} آية
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={currentJuzAyahKeys.length === 0}
+                  onClick={() =>
+                    void handleDownloadBatch(
+                      juzLabel(currentJuzNumber),
+                      currentJuzAyahKeys
+                    )
+                  }
+                  className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl bg-black/5 px-1.5 py-1.5 text-[11px] font-semibold transition-colors hover:bg-black/10 disabled:opacity-40 dark:bg-white/10 dark:hover:bg-white/15"
+                >
+                  <span className="truncate">
+                    {juzLabel(currentJuzNumber) || "الجزء"}
+                  </span>
+                  <span className={`text-[10px] tabular-nums ${muted}`}>
+                    {toArabicDigits(currentJuzAyahKeys.length)} آية
+                  </span>
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -278,7 +397,9 @@ export default function ReciterModal({
         <div className="flex-1 overflow-y-auto">
           {favList.length > 0 && (
             <>
-              <div className={`px-5 py-2 text-xs font-semibold ${stripBg} ${muted}`}>
+              <div
+                className={`px-5 py-2 text-xs font-semibold ${stripBg} ${muted}`}
+              >
                 القراء المفضلون ({toArabicDigits(favList.length)})
               </div>
               <div className="flex flex-col divide-y divide-black/5 dark:divide-white/5">
