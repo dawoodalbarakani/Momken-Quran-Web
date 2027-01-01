@@ -49,7 +49,7 @@ import TafsirModal from "@/components/TafsirModal";
 import TodayModal from "@/components/TodayModal";
 import WordMenuModal, { type SelectedWord } from "@/components/WordMenuModal";
 import { QvpDataRepository } from "@/src/qvp/qvp-data-repository";
-import { getExactWordIndex } from "@/src/qvp/word-hit.mjs";
+import { getExactWordIndex, getWordIndexAtPoint } from "@/src/qvp/word-hit.mjs";
 import { initQvpWebEngine } from "@/src/qvp/qvp-loader";
 import type {
   QvpAtlas,
@@ -1608,7 +1608,9 @@ export default function MushafReader() {
       const vx = clientX - rect.left;
       const vy = clientY - rect.top;
       const layoutPt = page.viewToLayout(viewRef.current, vx, vy);
-      const hit = page.hitTest(layoutPt.x, layoutPt.y);
+      // QVP 0.8.0 exposes viewport-space hit testing and gap-aware hit areas.
+      // Keep geometry in the same viewport coordinate system as the pointer.
+      const hit = page.hitTestView(vx, vy);
 
       const marks = page.ayahMarks();
       if (hit && hit.decoration >= 0) {
@@ -1658,6 +1660,27 @@ export default function MushafReader() {
           surah: nearestMark.surah,
           ayah: nearestMark.ayah,
         };
+      }
+
+      // QVP's hit areas partition each line into word-specific rectangles.
+      // Unlike a fixed distance fallback, containment cannot jump to a nearby
+      // word outside the area that actually contains the pointer.
+      const areaWordIndex = getWordIndexAtPoint(page.hitAreasView(), vx, vy);
+      if (areaWordIndex !== null) {
+        const wKey = page.wordKey(areaWordIndex);
+        const [sStr, aStr, wStr] = wKey.split(":");
+        const surah = Number(sStr);
+        const ayah = Number(aStr);
+        const wordInAyah = Number(wStr);
+        if (Number.isInteger(surah) && Number.isInteger(ayah)) {
+          return {
+            kind: "word" as const,
+            wordIndex: areaWordIndex,
+            wordInAyah: Number.isInteger(wordInAyah) ? wordInAyah : 1,
+            surah,
+            ayah,
+          };
+        }
       }
 
       return null;
