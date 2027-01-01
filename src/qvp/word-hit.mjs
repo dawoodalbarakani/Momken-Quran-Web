@@ -36,3 +36,14 @@ export function getWordIndexAtPoint(areas, x, y) {
   );
   return interiors.length === 1 ? interiors[0].word : null;
 }
+
+/** Decide the effect of a short tap on a resolved reader target. */
+export function getShortTapAction({ shortTapEnabled, memorizationActive, targetKind }) {
+  if (shortTapEnabled !== true) return "ignore";
+  if (memorizationActive) {
+    return targetKind === "word" ? "toggleMemorizedWord" : "ignore";
+  }
+  return targetKind === "word" || targetKind === "ayahMark"
+    ? "toggleControls"
+    : "ignore";
+}
