@@ -5,7 +5,9 @@ import { motion } from "motion/react";
 import {
   Bookmark,
   BookOpen,
+  ChevronDown,
   Copy,
+  Hash,
   Pencil,
   Play,
   Share2,
@@ -13,16 +15,19 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
+import type { QiraatAyahLookupResponse } from "@/app/api/qiraat/route";
 import type { AyahNote, BookmarkEntry } from "@/src/storage/reader-store";
 import { toArabicDigits } from "@/src/utils/arabic";
 
 export type PlayUntilMode = "page" | "surah" | "five";
 
 interface AyahSheetProps {
+  surah: number;
   ayah: number;
   page: number;
   surahName: string;
   ayahText: string;
+  isSajdah?: boolean;
   isStarred: boolean;
   greenBookmark: BookmarkEntry | null;
   existingNote: AyahNote | null;
@@ -42,10 +47,12 @@ interface AyahSheetProps {
 }
 
 export default function AyahSheet({
+  surah,
   ayah,
   page,
   surahName,
   ayahText,
+  isSajdah = false,
   isStarred,
   greenBookmark,
   existingNote,
@@ -70,6 +77,33 @@ export default function AyahSheet({
   const [showPlayUntil, setShowPlayUntil] = useState(false);
   const [showNoteEditor, setShowNoteEditor] = useState(false);
   const [noteBody, setNoteBody] = useState(existingNote?.body ?? "");
+  const [showQiraat, setShowQiraat] = useState(false);
+  const [qiraatLoading, setQiraatLoading] = useState(false);
+  const [qiraatData, setQiraatData] =
+    useState<QiraatAyahLookupResponse | null>(null);
+  const [qiraatError, setQiraatError] = useState(false);
+
+  const handleToggleQiraat = () => {
+    const nextOpen = !showQiraat;
+    setShowQiraat(nextOpen);
+    if (nextOpen && !qiraatData && !qiraatLoading) {
+      setQiraatLoading(true);
+      setQiraatError(false);
+      fetch(`/api/qiraat?surah=${surah}&ayah=${ayah}`)
+        .then((res) => {
+          if (!res.ok) throw new Error("Failed");
+          return res.json() as Promise<QiraatAyahLookupResponse>;
+        })
+        .then((data) => {
+          setQiraatData(data);
+          setQiraatLoading(false);
+        })
+        .catch(() => {
+          setQiraatError(true);
+          setQiraatLoading(false);
+        });
+    }
+  };
 
   const sheetBg = isDark
     ? oledBlack
@@ -106,9 +140,22 @@ export default function AyahSheet({
       >
         {/* Header */}
         <div className="mb-4 flex items-center justify-between px-1">
-          <h2 className="text-xl font-semibold">
-            {surahName}: {toArabicDigits(ayah)}
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-xl font-semibold">
+              {surahName}: {toArabicDigits(ayah)}
+            </h2>
+            {isSajdah && (
+              <span
+                className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                  isDark
+                    ? "bg-[#7FD1A6]/15 text-[#7FD1A6]"
+                    : "bg-[#176B45]/10 text-[#176B45]"
+                }`}
+              >
+                سجدة تلاوة
+              </span>
+            )}
+          </div>
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -262,7 +309,7 @@ export default function AyahSheet({
             )}
           </div>
 
-          {/* Card 3: Library / Tafsir */}
+          {/* Card 3: Library / Tafsir & Tajweed */}
           <div className={`overflow-hidden rounded-2xl shadow-xs ${cardBg}`}>
             <button
               type="button"
@@ -272,11 +319,97 @@ export default function AyahSheet({
               <div>
                 <div className="text-base font-medium">المكتبة</div>
                 <div className={`mt-0.5 text-xs ${muted}`}>
-                  التفسير ومعاني الكلمات
+                  التفسير والتراجم وأحكام التجويد
                 </div>
               </div>
               <BookOpen className={`h-5 w-5 ${accent}`} />
             </button>
+          </div>
+
+          {/* Card 3.5: Qiraat Ayah Numbering */}
+          <div className={`overflow-hidden rounded-2xl shadow-xs ${cardBg}`}>
+            <button
+              type="button"
+              onClick={handleToggleQiraat}
+              className="flex w-full items-center justify-between px-4 py-3.5 text-right transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.03]"
+            >
+              <div>
+                <div className="text-base font-medium">عدّ الآي في القراءات</div>
+                <div className={`mt-0.5 text-xs ${muted}`}>
+                  مقابلة رقم الآية بين الأنظمة الستة
+                </div>
+              </div>
+              <div className={`flex items-center gap-1.5 ${accent}`}>
+                <Hash className="h-4 w-4" />
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform ${
+                    showQiraat ? "rotate-180" : ""
+                  }`}
+                />
+              </div>
+            </button>
+
+            {showQiraat && (
+              <div className="border-t border-black/5 px-4 py-3 dark:border-white/5">
+                {qiraatLoading ? (
+                  <div className="flex justify-center py-4">
+                    <div
+                      className={`h-5 w-5 animate-spin rounded-full border-2 border-t-transparent ${
+                        isDark ? "border-[#ECE7DC]" : "border-[#176B45]"
+                      }`}
+                    />
+                  </div>
+                ) : qiraatError || !qiraatData ? (
+                  <p className={`py-2 text-center text-xs ${muted}`}>
+                    تعذر تحميل مقابلة عدّ الآي حالياً.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {qiraatData.systems.map((sys) => {
+                      const numbersLabel = sys.ayahs
+                        .map((n) => toArabicDigits(n))
+                        .join("، ");
+                      return (
+                        <div
+                          key={sys.systemId}
+                          className={`flex items-start justify-between gap-3 rounded-xl px-3 py-2 text-xs ${
+                            sys.differsFromKufi
+                              ? isDark
+                                ? "bg-[#7FD1A6]/10"
+                                : "bg-[#176B45]/8"
+                              : "bg-black/[0.025] dark:bg-white/[0.035]"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold">{sys.labelAr}</div>
+                            <div className={`mt-0.5 text-[11px] ${muted}`}>
+                              {sys.recitersAr}
+                            </div>
+                          </div>
+                          <div className="shrink-0 text-left">
+                            <div className="font-semibold tabular-nums">
+                              {sys.status === "split"
+                                ? `تنقسم إلى ${numbersLabel}`
+                                : `آية ${numbersLabel}`}
+                            </div>
+                            {sys.mergesWithNext && (
+                              <div
+                                className={`mt-0.5 text-[10px] font-medium ${accent}`}
+                              >
+                                تُدمج مع التالية
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    <p className={`pt-1 text-[10px] ${muted}`}>
+                      المصدر: {qiraatData.attribution}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Card 4: Notes */}

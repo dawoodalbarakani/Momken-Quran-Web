@@ -176,6 +176,12 @@ export interface QvpPage {
     ornamentPath: number;
     numeralPath: number;
   }>;
+  sajdahs(): Array<{
+    decoration: number;
+    surah: number;
+    ayah: number;
+    signPath: number;
+  }>;
   wordLabel(i: number): string;
   theme(spec: {
     ink?: string | number;

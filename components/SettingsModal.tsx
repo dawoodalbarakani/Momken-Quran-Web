@@ -5,9 +5,11 @@ import { motion } from "motion/react";
 import { ArrowRight, Bell, Check, Download, Trash2, Upload } from "lucide-react";
 import PWAInstallButton from "@/components/PWAInstallButton";
 import type { QvpDataRepository } from "@/src/qvp/qvp-data-repository";
-import type {
-  ReaderPersistedState,
-  ThemePreference,
+import {
+  ORNAMENT_STYLE_OPTIONS,
+  type OrnamentStyle,
+  type ReaderPersistedState,
+  type ThemePreference,
 } from "@/src/storage/reader-store";
 import { toArabicDigits } from "@/src/utils/arabic";
 import {
@@ -24,6 +26,7 @@ interface SettingsModalProps {
   onChangeTheme: (theme: ThemePreference) => void;
   onToggleOledBlack: () => void;
   onToggleThematic: () => void;
+  onChangeOrnamentStyle: (style: OrnamentStyle) => void;
   onToggleReminder: () => void;
   onChangeReminderTime: (time: string) => void;
   onImportBackup: (data: ReaderPersistedState) => void;
@@ -38,6 +41,7 @@ export default function SettingsModal({
   onChangeTheme,
   onToggleOledBlack,
   onToggleThematic,
+  onChangeOrnamentStyle,
   onToggleReminder,
   onChangeReminderTime,
   onImportBackup,
@@ -51,6 +55,7 @@ export default function SettingsModal({
     total: 604,
   });
   const [showThemePicker, setShowThemePicker] = useState(false);
+  const [showOrnamentPicker, setShowOrnamentPicker] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
   const [notifPermission, setNotifPermission] =
     useState<NotificationPermissionState>("default");
@@ -308,6 +313,50 @@ export default function SettingsModal({
               {state.thematicBreakdown && <Check className="h-3.5 w-3.5" />}
             </span>
           </button>
+
+          {/* Ornament Style Picker */}
+          <button
+            type="button"
+            onClick={() => setShowOrnamentPicker((v) => !v)}
+            className="flex w-full items-center justify-between gap-4 py-3 text-right"
+          >
+            <div>
+              <div className="text-base font-medium">زخرفة ترويسة السور</div>
+              <div className={`mt-0.5 text-xs ${muted}`}>
+                {ORNAMENT_STYLE_OPTIONS.find((o) => o.id === state.ornamentStyle)
+                  ?.name ?? "المدينة الممتازة (حفص)"}
+              </div>
+            </div>
+            <span className={`text-xs font-medium ${accent}`}>
+              {showOrnamentPicker ? "إخفاء" : "تغيير"}
+            </span>
+          </button>
+
+          {showOrnamentPicker && (
+            <div className="mb-2 flex flex-col gap-1.5 pb-1">
+              {ORNAMENT_STYLE_OPTIONS.map((opt) => {
+                const selected = state.ornamentStyle === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onChangeOrnamentStyle(opt.id)}
+                    className={`flex min-h-[44px] items-center justify-between rounded-xl px-3 py-2 text-right transition-colors ${
+                      selected
+                        ? "bg-[#176B45]/12 ring-1 ring-[#176B45]"
+                        : "bg-black/[0.03] hover:bg-black/[0.06] dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
+                    }`}
+                  >
+                    <div>
+                      <div className="text-sm font-medium">{opt.name}</div>
+                      <div className={`text-[11px] ${muted}`}>{opt.source}</div>
+                    </div>
+                    {selected && <Check className={`h-4 w-4 shrink-0 ${accent}`} />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Section 3: أخرى */}
@@ -467,17 +516,61 @@ export default function SettingsModal({
           {/* PWA Install Button */}
           <PWAInstallButton isDark={isDark} oledBlack={state.oledBlack} />
 
-          {/* About */}
+          {/* About & Attribution */}
           <button
             type="button"
             onClick={() => setShowAbout((v) => !v)}
             className="flex w-full items-center justify-between py-3 text-right"
           >
-            <span className="text-base font-medium">عن تطبيق ممكن</span>
+            <span className="text-base font-medium">
+              عن تطبيق ممكن والمصادر
+            </span>
+            <span className={`text-xs ${muted}`}>
+              {showAbout ? "إخفاء" : "التفاصيل"}
+            </span>
           </button>
           {showAbout && (
-            <div className={`pb-2 text-xs leading-relaxed ${muted}`}>
-              مصحف ممكن — قارئ للمصحف الشريف برواية حفص عن عاصم وفق طبعة مجمع الملك فهد لطباعة المصحف الشريف (المدينة المنورة)، يعمل بمحرك QVP المتجهي وبيانات v0.9.0 المتحقق منها ببصمة SHA-256.
+            <div className={`flex flex-col gap-2.5 pb-3 text-xs leading-relaxed ${muted}`}>
+              <p>
+                مصحف ممكن — قارئ للمصحف الشريف برواية حفص عن عاصم وفق طبعة مجمع
+                الملك فهد لطباعة المصحف الشريف (المدينة المنورة). لا يتم تعديل
+                الرسم العثماني أو تطبيعه، وتُقدَّم التراجم باعتبارها ترجمةً
+                لمعاني القرآن الكريم.
+              </p>
+              <div
+                className={`rounded-xl border p-3 text-[11px] leading-relaxed ${
+                  isDark
+                    ? "border-white/10 bg-white/[0.03]"
+                    : "border-black/10 bg-black/[0.02]"
+                }`}
+              >
+                <div className="mb-1.5 font-semibold text-current">
+                  المصادر والتراخيص
+                </div>
+                <ul className="list-disc space-y-1 pr-4">
+                  <li>
+                    محرك العرض المتجهي وبيانات المصحف:{" "}
+                    <span dir="ltr">quran-ws/quran-engine</span> (QVP v0.9.0،
+                    متحقق منها ببصمة SHA-256).
+                  </li>
+                  <li>
+                    الزخارف وترويسات السور:{" "}
+                    <span dir="ltr">quran-ws/quran-assets</span> عن طبعات مجمع
+                    الملك فهد لطباعة المصحف الشريف (
+                    <span dir="ltr">LicenseRef-KFGQPC</span> — للاستخدام الرقمي
+                    فقط ويُمنع استخدامها للطباعة الورقية أو المصاحف المطبوعة).
+                  </li>
+                  <li>
+                    أحكام التجويد التعليمية:{" "}
+                    <span dir="ltr">quran-ws/quran-tajweed</span> / Quranpedia
+                    (برواية حفص عن عاصم).
+                  </li>
+                  <li>
+                    مقابلة عدّ الآي بين القراءات:{" "}
+                    <span dir="ltr">quran-ws/qiraat-ayah-map</span> (v0.1.1).
+                  </li>
+                </ul>
+              </div>
             </div>
           )}
         </section>

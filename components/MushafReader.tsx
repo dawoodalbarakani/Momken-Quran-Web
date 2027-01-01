@@ -276,6 +276,7 @@ export default function MushafReader() {
         surahNames: [] as string[],
         juz: null as number | null,
         hizbNumber: null as number | null,
+        sajdahs: [] as Array<{ surah: number; ayah: number }>,
       };
     const range = atlas.pageRange(pageNumber);
     if (!range)
@@ -285,6 +286,7 @@ export default function MushafReader() {
         surahNames: [] as string[],
         juz: null as number | null,
         hizbNumber: null as number | null,
+        sajdahs: [] as Array<{ surah: number; ayah: number }>,
       };
     const [surahNumber, ayahNum] = range.first;
     const surahName = atlas.surah(surahNumber)?.arabic ?? "";
@@ -297,7 +299,10 @@ export default function MushafReader() {
     const hizbNumber = page
       ? (page.divisions().find((d) => d.division === "hizb")?.number ?? null)
       : null;
-    return { surahNumber, surahName, surahNames, juz, hizbNumber };
+    const sajdahs = page
+      ? page.sajdahs().map((s) => ({ surah: s.surah, ayah: s.ayah }))
+      : [];
+    return { surahNumber, surahName, surahNames, juz, hizbNumber, sajdahs };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageNumber, pageRevision, initializing]);
 
@@ -1891,11 +1896,24 @@ export default function MushafReader() {
             } ${headerMuted}`}
           >
             <div
-              className={`flex items-center justify-between px-6 pb-1 pt-2.5 ${
+              className={`flex items-center justify-between gap-2 px-6 pb-1 pt-2.5 ${
                 pageNumber % 2 === 1 ? "order-1" : "order-2"
               }`}
             >
-              <span>{juzLabel(pageMeta.juz)}</span>
+              <div className="flex items-center gap-2">
+                <span>{juzLabel(pageMeta.juz)}</span>
+                {pageMeta.sajdahs.length > 0 && (
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                      isDark
+                        ? "bg-[#7FD1A6]/15 text-[#7FD1A6]"
+                        : "bg-[#176B45]/10 text-[#176B45]"
+                    }`}
+                  >
+                    سجدة
+                  </span>
+                )}
+              </div>
               <span className="truncate">
                 {pageMeta.surahNames.length > 0
                   ? pageMeta.surahNames.join(" ")
@@ -1903,7 +1921,7 @@ export default function MushafReader() {
               </span>
             </div>
             <div
-              className={`flex items-center justify-between px-6 pb-1 pt-2.5 ${
+              className={`flex items-center justify-between gap-2 px-6 pb-1 pt-2.5 ${
                 pageNumber % 2 === 1 ? "order-2" : "order-1"
               }`}
             >
@@ -1917,9 +1935,22 @@ export default function MushafReader() {
           </div>
         ) : (
           <div
-            className={`flex shrink-0 items-center justify-between px-6 pb-1 pt-2.5 text-xs font-medium ${headerMuted}`}
+            className={`flex shrink-0 items-center justify-between gap-2 px-6 pb-1 pt-2.5 text-xs font-medium ${headerMuted}`}
           >
-            <span>{juzLabel(pageMeta.juz)}</span>
+            <div className="flex items-center gap-2">
+              <span>{juzLabel(pageMeta.juz)}</span>
+              {pageMeta.sajdahs.length > 0 && (
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                    isDark
+                      ? "bg-[#7FD1A6]/15 text-[#7FD1A6]"
+                      : "bg-[#176B45]/10 text-[#176B45]"
+                  }`}
+                >
+                  سجدة
+                </span>
+              )}
+            </div>
             <span className="truncate">
               {pageMeta.surahNames.length > 0
                 ? pageMeta.surahNames.join(" ")
@@ -1990,6 +2021,7 @@ export default function MushafReader() {
                   offsetY={0}
                   isDark={isDark}
                   oledBlack={oledActive}
+                  ornamentStyle={state.ornamentStyle}
                 />
               </div>
               <canvas
@@ -2036,6 +2068,7 @@ export default function MushafReader() {
                 offsetY={0}
                 isDark={isDark}
                 oledBlack={oledActive}
+                ornamentStyle={state.ornamentStyle}
               />
             </div>
             <canvas
@@ -2164,11 +2197,24 @@ export default function MushafReader() {
               </div>
 
               <div
-                className={`hidden truncate px-3 text-xs font-semibold md:block ${headerMuted}`}
+                className={`hidden items-center gap-2 truncate px-3 text-xs font-semibold md:flex ${headerMuted}`}
               >
-                {spreadActive && companionPageNumber
-                  ? `${juzLabel(pageMeta.juz)} • ص ${toArabicDigits(Math.min(pageNumber, companionPageNumber))}–${toArabicDigits(Math.max(pageNumber, companionPageNumber))}`
-                  : `${juzLabel(pageMeta.juz)} • ${pageMeta.surahNames.length > 0 ? pageMeta.surahNames.join(" ") : pageMeta.surahName} • ص ${toArabicDigits(pageNumber)}`}
+                <span className="truncate">
+                  {spreadActive && companionPageNumber
+                    ? `${juzLabel(pageMeta.juz)} • ص ${toArabicDigits(Math.min(pageNumber, companionPageNumber))}–${toArabicDigits(Math.max(pageNumber, companionPageNumber))}`
+                    : `${juzLabel(pageMeta.juz)} • ${pageMeta.surahNames.length > 0 ? pageMeta.surahNames.join(" ") : pageMeta.surahName} • ص ${toArabicDigits(pageNumber)}`}
+                </span>
+                {pageMeta.sajdahs.length > 0 && (
+                  <span
+                    className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                      isDark
+                        ? "bg-[#7FD1A6]/15 text-[#7FD1A6]"
+                        : "bg-[#176B45]/10 text-[#176B45]"
+                    }`}
+                  >
+                    سجدة
+                  </span>
+                )}
               </div>
 
               <button
@@ -2464,10 +2510,15 @@ export default function MushafReader() {
       <AnimatePresence>
         {selectedAyah && (
           <AyahSheet
+            surah={selectedAyah.surah}
             ayah={selectedAyah.ayah}
             page={pageNumber}
             surahName={selectedAyah.surahName}
             ayahText={selectedAyah.text}
+            isSajdah={pageMeta.sajdahs.some(
+              (s) =>
+                s.surah === selectedAyah.surah && s.ayah === selectedAyah.ayah
+            )}
             isStarred={isSelectedAyahStarred}
             greenBookmark={state.greenBookmark}
             existingNote={selectedAyahNote}
@@ -2796,6 +2847,9 @@ export default function MushafReader() {
                 ...prev,
                 thematicBreakdown: !prev.thematicBreakdown,
               }))
+            }
+            onChangeOrnamentStyle={(ornamentStyle) =>
+              setState((prev) => ({ ...prev, ornamentStyle }))
             }
             onToggleReminder={() =>
               setState((prev) => ({

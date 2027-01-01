@@ -3,6 +3,58 @@ export type AudioRepeatCount = 1 | 3 | 5 | 10 | 0; // 0 = infinite loop on ayah
 export type AudioSpeedOption = 0.75 | 1 | 1.25 | 1.5 | 2;
 export type ShareCardTheme = "parchment" | "forest" | "night";
 export type MemorizationMaskStyle = "block" | "hide" | "blur";
+export type OrnamentStyle =
+  | "classic"
+  | "mushaf-hafs-madinah-mumtaza"
+  | "mushaf-hafs-madinah-kabir"
+  | "mushaf-qalon"
+  | "mushaf-warsh"
+  | "mushaf-douri"
+  | "mushaf-shubah";
+
+export interface OrnamentStyleOption {
+  id: OrnamentStyle;
+  name: string;
+  source: string;
+}
+
+export const ORNAMENT_STYLE_OPTIONS: OrnamentStyleOption[] = [
+  {
+    id: "mushaf-hafs-madinah-mumtaza",
+    name: "المدينة الممتازة (حفص)",
+    source: "مجمع الملك فهد (KFGQPC)",
+  },
+  {
+    id: "mushaf-hafs-madinah-kabir",
+    name: "المدينة الكبير (حفص)",
+    source: "مجمع الملك فهد (KFGQPC)",
+  },
+  {
+    id: "mushaf-qalon",
+    name: "طراز قالون",
+    source: "مجمع الملك فهد (KFGQPC)",
+  },
+  {
+    id: "mushaf-warsh",
+    name: "طراز ورش",
+    source: "مجمع الملك فهد (KFGQPC)",
+  },
+  {
+    id: "mushaf-douri",
+    name: "طراز الدوري",
+    source: "مجمع الملك فهد (KFGQPC)",
+  },
+  {
+    id: "mushaf-shubah",
+    name: "طراز شعبة",
+    source: "مجمع الملك فهد (KFGQPC)",
+  },
+  {
+    id: "classic",
+    name: "زخرفة ممكن الكلاسيكية",
+    source: "رسم هندسي خفيف",
+  },
+];
 
 export interface BookmarkEntry {
   id: string;
@@ -189,6 +241,7 @@ export interface ReaderPersistedState {
   audioSpeed: AudioSpeedOption;
   spreadEnabled: boolean;
   memorizationMaskStyle: MemorizationMaskStyle;
+  ornamentStyle: OrnamentStyle;
   greenBookmark: BookmarkEntry | null;
   bookmarks: BookmarkEntry[];
   favorites: FavoriteAyah[];
@@ -218,6 +271,7 @@ export const DEFAULT_STATE: ReaderPersistedState = {
   audioSpeed: 1,
   spreadEnabled: true,
   memorizationMaskStyle: "block",
+  ornamentStyle: "mushaf-hafs-madinah-mumtaza",
   greenBookmark: null,
   bookmarks: [],
   favorites: [],
@@ -415,6 +469,11 @@ export function loadReaderState(): ReaderPersistedState {
         parsed.memorizationMaskStyle === "block"
           ? parsed.memorizationMaskStyle
           : "block",
+      ornamentStyle:
+        typeof parsed.ornamentStyle === "string" &&
+        ORNAMENT_STYLE_OPTIONS.some((o) => o.id === parsed.ornamentStyle)
+          ? parsed.ornamentStyle
+          : "mushaf-hafs-madinah-mumtaza",
       greenBookmark,
       bookmarks,
       favorites,

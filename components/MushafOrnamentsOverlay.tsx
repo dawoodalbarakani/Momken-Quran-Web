@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
+import Image from "next/image";
+import type { OrnamentStyle } from "@/src/storage/reader-store";
 import { toArabicDigits } from "@/src/utils/arabic";
 
 export interface SurahHeaderBox {
@@ -176,6 +178,7 @@ interface MushafOrnamentsOverlayProps {
   offsetY: number;
   isDark: boolean;
   oledBlack: boolean;
+  ornamentStyle?: OrnamentStyle;
 }
 
 export function MushafOrnamentsOverlay({
@@ -185,6 +188,7 @@ export function MushafOrnamentsOverlay({
   offsetY,
   isDark,
   oledBlack,
+  ornamentStyle = "mushaf-hafs-madinah-mumtaza",
 }: MushafOrnamentsOverlayProps) {
   const boxes = useMemo(
     () =>
@@ -219,11 +223,30 @@ export function MushafOrnamentsOverlay({
           }}
           className="absolute"
         >
-          <SurahBannerSvg
-            isDark={isDark}
-            oledBlack={oledBlack}
-            titleWidthRatio={b.ratio}
-          />
+          {ornamentStyle === "classic" ? (
+            <SurahBannerSvg
+              isDark={isDark}
+              oledBlack={oledBlack}
+              titleWidthRatio={b.ratio}
+            />
+          ) : (
+            <Image
+              src={`/assets/quran-ws/surah-headers/${ornamentStyle}.svg`}
+              alt=""
+              fill
+              sizes="(max-width: 1024px) 100vw, 480px"
+              referrerPolicy="no-referrer"
+              aria-hidden="true"
+              draggable={false}
+              className={`h-full w-full object-fill select-none transition-all duration-200 ${
+                isDark
+                  ? oledBlack
+                    ? "opacity-90 brightness-95 contrast-105 hue-rotate-180 invert-[0.88] sepia-[0.22]"
+                    : "opacity-85 brightness-95 contrast-95 hue-rotate-180 invert-[0.82] sepia-[0.25]"
+                  : "opacity-95 mix-blend-multiply"
+              }`}
+            />
+          )}
         </div>
       ))}
     </div>
