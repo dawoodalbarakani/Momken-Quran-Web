@@ -1,38 +1,49 @@
 # Implementation Roadmap
 
-## Phase 0 — Baseline
-- [x] New public repository, Flutter shell and CI workflow.
-- [x] QVP and SDK compatibility constraints.
-- [x] Manifest-integrity unit tests.
+This roadmap describes the current Next.js web repository. It does not describe the separate Android APK project.
 
-## Phase 1 — QVP integration
-- [x] Integrate qvp_flutter 0.8.0 public API.
-- [x] Pin QVP data release v0.9.0 (Hafs KFGQPC Madinah).
-- [x] Validate VERSION.json, 604 pages and SHA-256.
-- [x] Implement one engine owner and deterministic disposal.
-- [x] Render page 1 through QvpPageView.
-- [x] Add previous/next page navigation and word tap highlight.
-- [ ] Run Flutter analyze and tests in CI.
-- [ ] Verify native FFI and Web WASM runtime.
-- [ ] Visually compare page 1 with authorised printed Mushaf.
+## Phase 0 — Web foundation
+- [x] Public repository and Next.js 15 / React 19 / TypeScript application.
+- [x] Arabic-first RTL shell and responsive reader layout.
+- [x] Bun-based GitHub Actions workflow with lint and production build.
+- [x] Pinned QVP v0.9.0 data contract and strict asset proxy allowlist.
 
-## Phase 2 — Durable offline data
-- [ ] Persist verified pages and sidecars.
-- [ ] Implement Web Cache API / IndexedDB.
-- [ ] Download manager, progress, atomic activation and rollback.
-- [ ] Offline restart and corrupted-data recovery tests.
+## Phase 1 — Quran page engine
+- [x] Integrate QVP JavaScript/WebAssembly runtime.
+- [x] Load the 604-page Hafs Madinah atlas and QVP page files.
+- [x] Verify manifest metadata and SHA-256 before decoding.
+- [x] Render the Mushaf page and navigate between pages.
+- [x] Word hit testing, ayah selection, RTL spread, zoom and page gestures.
+- [x] Surah headers, page/hizb decorations and sajdah indicators.
 
-## Phase 3 — Reader navigation and local state
-- [ ] Surah list, juz, hizb and rubʿ navigation.
-- [ ] SQLite adapters and migrations.
-- [ ] Bookmarks, last-read position, history and preferences.
+## Phase 2 — Local state and offline capabilities
+- [x] IndexedDB cache for verified QVP assets.
+- [x] Browser-local reader state, bookmarks, favorites, notes, history and preferences.
+- [x] PWA manifest, service-worker registration and app-shell caching.
+- [x] Audio Cache API and recitation download controls.
+- [ ] Automated browser tests for offline restart, cache eviction and corrupted-cache recovery.
+- [ ] Prove full-pack download completion, storage quota handling and rollback behavior on supported browsers.
 
-## Phase 4 — Search and interaction
-- [ ] Cross-page search from verified sidecars / atlas.
-- [ ] Word and ayah selection, citation and copy.
-- [ ] Search normalization isolated from displayed Uthmani text.
+## Phase 3 — Reader and study experience
+- [x] Surah/page navigation and reading position persistence.
+- [x] Tafsir and translation library with source labels.
+- [x] Tajweed annotations with strict edition digest verification and caveats.
+- [x] Qiraat ayah-numbering comparison.
+- [x] Word morphology, translation/transliteration and word audio references.
+- [x] Search, copy/share cards, Hifz review scheduling and Khatmah tracking.
+- [ ] Add comprehensive interaction-level browser coverage for all reader sheets, menus and audio controls.
 
-## Phase 5 — Release
-- [ ] Six-platform builds and runtime tests.
-- [ ] Performance, accessibility and RTL review.
-- [ ] Provenance, licensing and Mushaf verification.
+## Phase 4 — Reliability and quality
+- [x] Production smoke test command and CI integration.
+- [x] Verify homepage RTL shell, PWA manifest/icons, service-worker QVP asset path, QVP assets, qiraat and tajweed API behavior.
+- [ ] Extend smoke coverage to search, word lookup, tafsir and QVP invalid-asset handling.
+- [ ] Add deterministic unit tests for QVP manifest parsing, digest mismatch, Hifz scheduling and local-state migration.
+- [ ] Add accessibility checks for keyboard navigation, focus restoration, screen-reader labels and reduced motion.
+- [ ] Verify 390px and smaller viewport behavior with a browser that supports the requested viewport width.
+
+## Phase 5 — Release integrity
+- [ ] Verify all 604 QVP page assets against the pinned manifest in a reproducible release audit.
+- [ ] Compare representative pages and page boundaries against an authorized printed Mushaf.
+- [ ] Complete license and attribution review for all bundled and remote content.
+- [ ] Add release notes, versioning and a documented recovery/rollback procedure.
+- [ ] Run production browser regression after every deployment.
