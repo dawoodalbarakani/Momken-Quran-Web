@@ -13,7 +13,7 @@ const readerSource = await readFile(
 
 test("vertical fill is enabled only for Mushaf pages 3 through 604", () => {
   const match = layoutSource.match(
-    /export function shouldFillReaderPageHeight\\(pageNumber: number\\): boolean \\{([\\s\\S]*?)\\n\\}/
+    /export function shouldFillReaderPageHeight\(pageNumber: number\): boolean \{([\s\S]*?)\n\}/
   );
   assert.ok(match, "page-height policy must be exported");
 
@@ -31,10 +31,10 @@ test("vertical fill is enabled only for Mushaf pages 3 through 604", () => {
 test("both reader canvases apply page-specific fill-height layout", () => {
   assert.match(
     readerSource,
-    /fillHeight: shouldFillReaderPageHeight\\(page\\.page\\)/
+    /fillHeight: shouldFillReaderPageHeight\(page\.page\)/
   );
   assert.match(
     readerSource,
-    /fillHeight: shouldFillReaderPageHeight\\(comp\\.page\\)/
+    /fillHeight: shouldFillReaderPageHeight\(comp\.page\)/
   );
 });
