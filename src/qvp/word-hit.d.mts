@@ -17,3 +17,10 @@ export function getWordIndexAtPoint(
   x: number,
   y: number
 ): number | null;
+
+export type ShortTapAction = "ignore" | "toggleControls" | "toggleMemorizedWord";
+export function getShortTapAction(input: {
+  shortTapEnabled: boolean;
+  memorizationActive: boolean;
+  targetKind: "word" | "ayahMark";
+}): ShortTapAction;
