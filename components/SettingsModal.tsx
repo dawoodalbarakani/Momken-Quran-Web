@@ -36,6 +36,8 @@ interface SettingsModalProps {
   onChangeBrightness: (value: number) => void;
   onChangeWarmth: (value: number) => void;
   onChangeAutoTurn: (seconds: AutoTurnSecondsOption) => void;
+  onToggleLongTap: () => void;
+  onToggleShortTap: () => void;
   onToggleReminder: () => void;
   onChangeReminderTime: (time: string) => void;
   onImportBackup: (data: ReaderPersistedState) => void;
@@ -55,6 +57,8 @@ export default function SettingsModal({
   onChangeBrightness,
   onChangeWarmth,
   onChangeAutoTurn,
+  onToggleLongTap,
+  onToggleShortTap,
   onToggleReminder,
   onChangeReminderTime,
   onImportBackup,
@@ -530,6 +534,48 @@ export default function SettingsModal({
               })}
             </div>
           </div>
+
+          {/* Long Tap Setting */}
+          <button
+            type="button"
+            onClick={onToggleLongTap}
+            className={`flex w-full items-center justify-between gap-4 py-3 ${isEn ? "text-left" : "text-right"}`}
+          >
+            <div>
+              <div className="text-base font-medium">{t.longTapSetting}</div>
+              <div className={`mt-0.5 text-xs ${muted}`}>{t.longTapDesc}</div>
+            </div>
+            <span
+              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border-2 ${
+                state.longTapEnabled
+                  ? "border-[#176B45] bg-[#176B45] text-white"
+                  : "border-[#176B45]"
+              }`}
+            >
+              {state.longTapEnabled && <Check className="h-3.5 w-3.5" />}
+            </span>
+          </button>
+
+          {/* Short Tap Setting */}
+          <button
+            type="button"
+            onClick={onToggleShortTap}
+            className={`flex w-full items-center justify-between gap-4 py-3 ${isEn ? "text-left" : "text-right"}`}
+          >
+            <div>
+              <div className="text-base font-medium">{t.shortTapSetting}</div>
+              <div className={`mt-0.5 text-xs ${muted}`}>{t.shortTapDesc}</div>
+            </div>
+            <span
+              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border-2 ${
+                state.shortTapEnabled
+                  ? "border-[#176B45] bg-[#176B45] text-white"
+                  : "border-[#176B45]"
+              }`}
+            >
+              {state.shortTapEnabled && <Check className="h-3.5 w-3.5" />}
+            </span>
+          </button>
         </section>
 
         {/* Section 3: أخرى */}

@@ -88,6 +88,10 @@ export interface UiStrings {
   copyText: string;
   savePng: string;
   share: string;
+  longTapSetting: string;
+  longTapDesc: string;
+  shortTapSetting: string;
+  shortTapDesc: string;
 }
 
 const AR: UiStrings = {
@@ -173,6 +177,10 @@ const AR: UiStrings = {
   copyText: "نسخ النص",
   savePng: "حفظ PNG",
   share: "مشاركة",
+  longTapSetting: "الضغط الطويل (فتح قائمة الكلمة/الآية)",
+  longTapDesc: "السماح بفتح قائمة الكلمة أو تفاصيل الآية عند الضغط المطول.",
+  shortTapSetting: "النقر الخفيف (إظهار/إخفاء الأزرار)",
+  shortTapDesc: "السماح بإظهار أو إخفاء أشرطة التحكم عند النقر على المساحات الفارغة.",
 };
 
 const EN: UiStrings = {
@@ -258,6 +266,10 @@ const EN: UiStrings = {
   copyText: "Copy text",
   savePng: "Save PNG",
   share: "Share",
+  longTapSetting: "Long tap (Word/Ayah menu)",
+  longTapDesc: "Allow opening the word dictionary or ayah sheet on long press.",
+  shortTapSetting: "Short tap (Toggle chrome UI)",
+  shortTapDesc: "Allow showing or hiding navigation controls on tap.",
 };
 
 export function getUiStrings(locale: AppLocale): UiStrings {

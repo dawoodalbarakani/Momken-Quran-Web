@@ -275,6 +275,8 @@ export interface ReaderPersistedState {
   readingWarmth: number; // 0..60
   autoTurnSeconds: AutoTurnSecondsOption;
   audioShadowGapSeconds: AudioShadowGapOption;
+  longTapEnabled: boolean;
+  shortTapEnabled: boolean;
 }
 
 const STORAGE_KEY = "momken_quran_reader_state_v2";
@@ -319,6 +321,8 @@ export const DEFAULT_STATE: ReaderPersistedState = {
   readingWarmth: 0,
   autoTurnSeconds: 0,
   audioShadowGapSeconds: 0,
+  longTapEnabled: true,
+  shortTapEnabled: true,
 };
 
 export function loadReaderState(): ReaderPersistedState {
@@ -574,6 +578,10 @@ export function loadReaderState(): ReaderPersistedState {
         parsed.audioShadowGapSeconds === -1
           ? parsed.audioShadowGapSeconds
           : 0,
+      longTapEnabled:
+        typeof parsed.longTapEnabled === "boolean" ? parsed.longTapEnabled : true,
+      shortTapEnabled:
+        typeof parsed.shortTapEnabled === "boolean" ? parsed.shortTapEnabled : true,
     };
   } catch {
     return { ...DEFAULT_STATE };

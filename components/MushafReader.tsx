@@ -225,6 +225,8 @@ export default function MushafReader() {
   } | null>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggeredRef = useRef(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   const pageNumberRef = useRef(pageNumber);
   pageNumberRef.current = pageNumber;
@@ -1630,7 +1632,7 @@ export default function MushafReader() {
         };
       }
 
-      if (hit && hit.word >= 0 && (hit.isExact || hit.distance <= 8)) {
+      if (hit && hit.word >= 0 && (hit.isExact || hit.distance <= 16)) {
         const wKey = hit.wordKey || page.wordKey(hit.word);
         const [sStr, aStr, wStr] = wKey.split(":");
         const surah = Number(sStr);
@@ -1731,11 +1733,15 @@ export default function MushafReader() {
           lastPinchDist: 0,
         };
 
-        if (e.button === 0 || e.pointerType !== "mouse") {
+        if (
+          (e.button === 0 || e.pointerType !== "mouse") &&
+          stateRef.current.longTapEnabled
+        ) {
           longPressTimerRef.current = setTimeout(() => {
             longPressTimerRef.current = null;
             const gesture = gestureRef.current;
             if (
+              !stateRef.current.longTapEnabled ||
               !gesture ||
               gesture.moved ||
               gesture.pinching ||
@@ -1751,7 +1757,7 @@ export default function MushafReader() {
             if (target.kind === "ayahMark") {
               navigator.vibrate?.(14);
               openAyahSheet(target.surah, target.ayah);
-            } else {
+            } else if (target.kind === "word") {
               navigator.vibrate?.(12);
               openWordMenu(
                 target.wordIndex,
@@ -1760,7 +1766,7 @@ export default function MushafReader() {
                 target.wordInAyah
               );
             }
-          }, 420);
+          }, 400);
         }
       } else if (activePointersRef.current.size === 2) {
         const pts = Array.from(activePointersRef.current.values());
@@ -1860,6 +1866,7 @@ export default function MushafReader() {
         const target = resolveCanvasTarget(e.clientX, e.clientY);
         if (target) {
           if (memorizationActiveRef.current && target.kind === "word") {
+            if (!stateRef.current.shortTapEnabled) return;
             const hiddenSet = page.maskHidden();
             if (hiddenSet.includes(target.wordIndex)) {
               page.unmaskWord(target.wordIndex);
@@ -1870,7 +1877,7 @@ export default function MushafReader() {
             drawFrame();
             return;
           }
-          openAyahSheet(target.surah, target.ayah);
+          // Normal tap on word/ayah does NOT open ayah sheet anymore (only long tap does).
           return;
         }
 
@@ -1878,7 +1885,9 @@ export default function MushafReader() {
         if (selectedAyah || selectedWord) {
           clearSelection();
         } else {
-          setControlsVisible((v) => !v);
+          if (stateRef.current.shortTapEnabled) {
+            setControlsVisible((v) => !v);
+          }
         }
         return;
       }
@@ -1909,7 +1918,6 @@ export default function MushafReader() {
       clearSelection,
       drawFrame,
       loadPage,
-      openAyahSheet,
       resolveCanvasTarget,
       selectedAyah,
       selectedWord,
@@ -3427,6 +3435,18 @@ export default function MushafReader() {
             }
             onChangeAutoTurn={(autoTurnSeconds) =>
               setState((prev) => ({ ...prev, autoTurnSeconds }))
+            }
+            onToggleLongTap={() =>
+              setState((prev) => ({
+                ...prev,
+                longTapEnabled: !prev.longTapEnabled,
+              }))
+            }
+            onToggleShortTap={() =>
+              setState((prev) => ({
+                ...prev,
+                shortTapEnabled: !prev.shortTapEnabled,
+              }))
             }
             onToggleReminder={() =>
               setState((prev) => ({
