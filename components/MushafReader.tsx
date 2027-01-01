@@ -49,7 +49,7 @@ import TafsirModal from "@/components/TafsirModal";
 import TodayModal from "@/components/TodayModal";
 import WordMenuModal, { type SelectedWord } from "@/components/WordMenuModal";
 import { QvpDataRepository } from "@/src/qvp/qvp-data-repository";
-import { getExactWordIndex, getWordIndexAtPoint } from "@/src/qvp/word-hit.mjs";
+import { getExactWordIndex, getWordIndexAtPoint, getShortTapAction } from "@/src/qvp/word-hit.mjs";
 import { initQvpWebEngine } from "@/src/qvp/qvp-loader";
 import type {
   QvpAtlas,
@@ -1906,8 +1906,12 @@ export default function MushafReader() {
       if (!gesture.moved && Math.hypot(totalDx, totalDy) < 6) {
         const target = resolveCanvasTarget(e.clientX, e.clientY);
         if (target) {
-          if (memorizationActiveRef.current && target.kind === "word") {
-            if (!stateRef.current.shortTapEnabled) return;
+          const shortTapAction = getShortTapAction({
+            shortTapEnabled: stateRef.current.shortTapEnabled,
+            memorizationActive: memorizationActiveRef.current,
+            targetKind: target.kind,
+          });
+          if (shortTapAction === "toggleMemorizedWord" && target.kind === "word") {
             const hiddenSet = page.maskHidden();
             if (hiddenSet.includes(target.wordIndex)) {
               page.unmaskWord(target.wordIndex);
@@ -1918,7 +1922,10 @@ export default function MushafReader() {
             drawFrame();
             return;
           }
-          // Normal tap on word/ayah does NOT open ayah sheet anymore (only long tap does).
+          if (shortTapAction === "toggleControls") {
+            // Short taps never open word details; they only toggle reader chrome.
+            setControlsVisible((visible) => !visible);
+          }
           return;
         }
 
