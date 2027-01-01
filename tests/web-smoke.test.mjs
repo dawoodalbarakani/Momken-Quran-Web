@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { after, before, test } from "node:test";
+import process from "node:process";
+import { setTimeout as delay } from "node:timers/promises";
 
 const baseUrl = process.env.WEB_BASE_URL ?? "http://127.0.0.1:3000";
 let server;
@@ -25,7 +27,7 @@ before(async () => {
     } catch (error) {
       lastError = error;
     }
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await delay(500);
   }
   throw new Error(`Next.js server did not become ready: ${String(lastError)}`);
 });
