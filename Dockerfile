@@ -26,6 +26,9 @@ COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
+# Preserve JSON datasets loaded through dynamic filesystem paths by API routes.
+COPY --from=builder --chown=nextjs:nodejs /app/node_modules/@quran.ws ./node_modules/@quran.ws
+
 USER nextjs
 EXPOSE 3000
 CMD ["node", "server.js"]
